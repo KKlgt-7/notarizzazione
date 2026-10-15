@@ -1,0 +1,8 @@
+.mops
+.migrations-*/
+.icp/cache/
+.mops/
+node_modules/
+*.pem
+.env
+dfx-log.txt

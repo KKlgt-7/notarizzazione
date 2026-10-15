@@ -1,0 +1,16 @@
+type Ricevuta = record {
+  timestamp : int;
+  caller : principal;
+};
+
+type Risultato = variant {
+  ok : Ricevuta;
+  err : text;
+};
+
+service : {
+  registra_impronta : (text) -> (Risultato);
+  verifica_impronta : (text) -> (opt Ricevuta) query;
+  totale_documenti : () -> (nat) query;
+  versione : () -> (text) query;
+}
