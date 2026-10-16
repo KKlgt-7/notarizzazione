@@ -101,6 +101,6 @@ persistent actor Notarizzazione {
   };
 
   public query func versione() : async Text {
-    "0.3-dev";
+    "0.3.0";
   };
 };
