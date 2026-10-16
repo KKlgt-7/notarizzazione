@@ -8,8 +8,14 @@ type Risultato = variant {
   err : text;
 };
 
+type Esito = variant {
+  ok;
+  err : text;
+};
+
 service : {
   registra_impronta : (text) -> (Risultato);
+  cancella_impronta : (text) -> (Esito);
   verifica_impronta : (text) -> (opt Ricevuta) query;
   totale_documenti : () -> (nat) query;
   versione : () -> (text) query;

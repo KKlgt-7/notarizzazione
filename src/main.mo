@@ -67,6 +67,28 @@ persistent actor Notarizzazione {
     };
   };
 
+  // Solo chi ha registrato l'impronta puo' cancellarla.
+  // La quota giornaliera NON viene modificata.
+  public shared ({ caller }) func cancella_impronta(hash : Text) : async Result.Result<(), Text> {
+    if (Principal.isAnonymous(caller)) {
+      return #err("Chiamante anonimo non ammesso");
+    };
+    let h = switch (normalizza(hash)) {
+      case null { return #err("Hash non valido: atteso SHA-256 esadecimale (64 caratteri)") };
+      case (?v) v;
+    };
+    switch (Map.get(registro, Text.compare, h)) {
+      case null { #err("Impronta non trovata") };
+      case (?ricevuta) {
+        if (ricevuta.caller != caller) {
+          return #err("Non autorizzato: solo chi ha registrato puo' cancellare");
+        };
+        ignore Map.remove(registro, Text.compare, h);
+        #ok;
+      };
+    };
+  };
+
   public query func verifica_impronta(hash : Text) : async ?Ricevuta {
     switch (normalizza(hash)) {
       case null null;
@@ -79,6 +101,6 @@ persistent actor Notarizzazione {
   };
 
   public query func versione() : async Text {
-    "0.2";
+    "0.3-dev";
   };
 };
