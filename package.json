@@ -1,0 +1,23 @@
+{
+  "name": "notarizzazione",
+  "version": "1.0.0",
+  "description": "Minimal Motoko canister for the Internet Computer that registers the SHA-256 hash of a document and returns a timestamp and the caller's Principal. Only the hash is stored on-chain, never the document.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KKlgt-7/notarizzazione.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/KKlgt-7/notarizzazione/issues"
+  },
+  "homepage": "https://github.com/KKlgt-7/notarizzazione#readme",
+  "dependencies": {
+    "@icp-sdk/core": "^6.1.1"
+  }
+}
