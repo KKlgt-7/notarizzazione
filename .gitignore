@@ -6,3 +6,5 @@ node_modules/
 *.pem
 .env
 dfx-log.txt
+
+*.ricevuta.json

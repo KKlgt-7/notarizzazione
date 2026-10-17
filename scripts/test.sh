@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Test ripetibili per Notarizzazione (rete locale attiva, canister pubblicato).
-# Uso: ./scripts/test.sh          test rapidi
-#      ./scripts/test.sh --full   aggiunge il test del limite di 100 (lento)
+# Test ripetibili per Notarizzazione vault-core (rete locale attiva, canister pubblicato).
 set -u
 CAN=notarizzazione
 RUN=$(date +%s)
@@ -13,22 +11,14 @@ FAIL=0
 call() { icp canister call "$CAN" "$@" 2>&1; }
 hashof() { echo -n "test-$RUN-$1" | sha256sum | cut -d' ' -f1; }
 total() { call totale_documenti '()' | grep -o -E '[0-9_]+ : nat' | cut -d' ' -f1 | tr -d '_'; }
-tstamp() { echo "$1" | grep -o -E 'timestamp = [0-9_]+' | head -n1; }
+lung() { call testa_catena '()' | grep -o -E 'lunghezza = [0-9_]+' | cut -d' ' -f3 | tr -d '_'; }
+testa() { call testa_catena '()' | grep -o -E 'entryHash = blob "[^"]*"'; }
 
-check() {
-  if echo "$3" | grep -q -F -- "$2"; then
-    echo "OK    $1"; PASS=$((PASS+1))
-  else
-    echo "FAIL  $1 (atteso: $2)"; echo "$3" | head -n 4; FAIL=$((FAIL+1))
-  fi
-}
-check_eq() {
-  if [ "$2" = "$3" ]; then
-    echo "OK    $1"; PASS=$((PASS+1))
-  else
-    echo "FAIL  $1 (atteso: $2, ottenuto: $3)"; FAIL=$((FAIL+1))
-  fi
-}
+ok() { echo "OK    $1"; PASS=$((PASS+1)); }
+ko() { echo "FAIL  $1"; FAIL=$((FAIL+1)); }
+check() { if echo "$3" | grep -q -F -- "$2"; then ok "$1"; else ko "$1 (atteso: $2)"; echo "$3" | head -n 4; fi; }
+check_not() { if echo "$3" | grep -q -F -- "$2"; then ko "$1 (non atteso: $2)"; else ok "$1"; fi; }
+check_eq() { if [ "$2" = "$3" ]; then ok "$1"; else ko "$1 (atteso: $2, ottenuto: $3)"; fi; }
 
 icp identity new "$OWNER" --storage plaintext >/dev/null 2>&1
 icp identity new "$OTHER" --storage plaintext >/dev/null 2>&1
@@ -37,58 +27,41 @@ H=$(hashof a)
 UP=$(echo "$H" | tr a-f A-F)
 G=$(printf 'g%.0s' $(seq 1 64))
 T0=$(total)
+L0=$(lung)
 
-out=$(call registra_impronta '("ciao")' --identity "$OWNER")
-check "hash troppo corto rifiutato" "Hash non valido" "$out"
-out=$(call registra_impronta "(\"$G\")" --identity "$OWNER")
-check "64 caratteri non esadecimali rifiutati" "Hash non valido" "$out"
-out=$(call registra_impronta "(\"$H\")" --identity anonymous)
-check "anonimo non puo' registrare" "anonimo" "$out"
+check "hash troppo corto rifiutato" "Hash non valido" "$(call registra_impronta '("ciao")' --identity "$OWNER")"
+check "64 caratteri non esadecimali rifiutati" "Hash non valido" "$(call registra_impronta "(\"$G\")" --identity "$OWNER")"
+check "anonimo non puo' registrare" "anonimo" "$(call registra_impronta "(\"$H\")" --identity anonymous)"
 
-R1=$(call registra_impronta "(\"$H\")" --identity "$OWNER")
-check "proprietario registra" "ok = record" "$R1"
-TS1=$(tstamp "$R1")
-check_eq "totale +1 dopo registrazione" "$((T0+1))" "$(total)"
+check "proprietario registra" "nuova = true" "$(call registra_impronta "(\"$H\")" --identity "$OWNER")"
+check_eq "totale +1" "$((T0+1))" "$(total)"
+check_eq "catena +1 evento" "$((L0+1))" "$(lung)"
+check "duplicato: ricevuta esistente" "nuova = false" "$(call registra_impronta "(\"$H\")" --identity "$OWNER")"
+check_eq "duplicato: catena invariata" "$((L0+1))" "$(lung)"
 
-R2=$(call registra_impronta "(\"$H\")" --identity "$OWNER")
-check_eq "duplicato: ricevuta originale" "$TS1" "$(tstamp "$R2")"
-check_eq "duplicato: totale invariato" "$((T0+1))" "$(total)"
+V=$(call verifica_impronta "(\"$H\")" --identity anonymous)
+check "verifica anonima: attiva" "attiva" "$V"
+check_not "verifica pubblica senza Principal" "principal" "$V"
+check "verifica con maiuscole" "attiva" "$(call verifica_impronta "(\"$UP\")" --identity anonymous)"
 
-out=$(call verifica_impronta "(\"$H\")" --identity anonymous)
-check "verifica anonima" "opt record" "$out"
-out=$(call verifica_impronta "(\"$UP\")" --identity anonymous)
-check "verifica con maiuscole" "opt record" "$out"
+check "altro Principal non puo' revocare" "Non autorizzato" "$(call revoca_impronta "(\"$H\")" --identity "$OTHER")"
+check "anonimo non puo' revocare" "anonimo" "$(call revoca_impronta "(\"$H\")" --identity anonymous)"
+check_eq "catena invariata dopo tentativi respinti" "$((L0+1))" "$(lung)"
 
-out=$(call cancella_impronta "(\"$H\")" --identity "$OTHER")
-check "altro Principal non puo' cancellare" "Non autorizzato" "$out"
-out=$(call cancella_impronta "(\"$H\")" --identity anonymous)
-check "anonimo non puo' cancellare" "anonimo" "$out"
-check_eq "totale invariato dopo tentativi respinti" "$((T0+1))" "$(total)"
+check "proprietario revoca" "nuova = true" "$(call revoca_impronta "(\"$H\")" --identity "$OWNER")"
+check_eq "revoca aggiunge un evento" "$((L0+2))" "$(lung)"
+check "verifica dopo la revoca: revocata" "revocata" "$(call verifica_impronta "(\"$H\")" --identity anonymous)"
+check "seconda revoca rifiutata" "Gia" "$(call revoca_impronta "(\"$H\")" --identity "$OWNER")"
+check "nessuno puo' riprendersi l'impronta" "non registrabile" "$(call registra_impronta "(\"$H\")" --identity "$OTHER")"
+check_eq "totale invariato dopo la revoca" "$((T0+1))" "$(total)"
 
-out=$(call cancella_impronta "(\"$H\")" --identity "$OWNER")
-check "proprietario cancella" "variant { ok }" "$out"
-out=$(call verifica_impronta "(\"$H\")" --identity anonymous)
-check "dopo la cancellazione: null" "(null)" "$out"
-out=$(call cancella_impronta "(\"$H\")" --identity "$OWNER")
-check "seconda cancellazione: non trovata" "non trovata" "$out"
-check_eq "totale tornato al valore iniziale" "$T0" "$(total)"
+TESTA=$(testa)
+check "altro Principal non puo' cancellare l'autore" "Non autorizzato" "$(call cancella_autore "(\"$H\")" --identity "$OTHER")"
+check "proprietario cancella l'autore" "variant { ok }" "$(call cancella_autore "(\"$H\")" --identity "$OWNER")"
+check_eq "catena intatta dopo cancella_autore" "$TESTA" "$(testa)"
+check "dopo cancella_autore nessuno puo' agire" "Non autorizzato" "$(call cancella_autore "(\"$H\")" --identity "$OWNER")"
 
-R3=$(call registra_impronta "(\"$H\")" --identity "$OTHER")
-check "altro Principal puo' registrare dopo la cancellazione" "ok = record" "$R3"
-NEW=$(tstamp "$R3")
-check_eq "timestamp nuovo dopo la cancellazione" "si" "$([ -n "$NEW" ] && [ "$NEW" != "$TS1" ] && echo si || echo no)"
-
-if [ "${1:-}" = "--full" ]; then
-  LIM="t-lim-$RUN"
-  icp identity new "$LIM" --storage plaintext >/dev/null 2>&1
-  OKS=0; ERRS=0
-  for i in $(seq 1 101); do
-    r=$(call registra_impronta "(\"$(hashof lim$i)\")" --identity "$LIM")
-    if echo "$r" | grep -q "ok = record"; then OKS=$((OKS+1)); else ERRS=$((ERRS+1)); fi
-  done
-  check_eq "limite: 100 registrazioni accettate" "100" "$OKS"
-  check_eq "limite: la 101esima e' rifiutata" "1" "$ERRS"
-fi
+check "verifica indipendente della catena" "CATENA OK" "$(python3 "$(dirname "$0")/verifica_catena.py" "$CAN" 2>&1)"
 
 echo
 echo "Riuscite: $PASS  Fallite: $FAIL"

@@ -1,22 +1,17 @@
-type Ricevuta = record {
-  timestamp : int;
-  caller : principal;
-};
-
-type Risultato = variant {
-  ok : Ricevuta;
-  err : text;
-};
-
-type Esito = variant {
-  ok;
-  err : text;
-};
-
+type Tipo = variant { registrata; revocata };
+type Stato = variant { attiva; revocata };
+type Ricevuta = record { id : nat; timestamp : int; entryHash : blob; caller : principal; nuova : bool };
+type Verifica = record { id : nat; timestamp : int; stato : Stato; entryHash : blob };
+type EventoPubblico = record { id : nat; timestamp : int; tipo : Tipo; rif : opt nat; impronta : text; prevHash : blob; entryHash : blob };
+type Testa = record { lunghezza : nat; entryHash : blob };
+type TestaCertificata = record { lunghezza : nat; entryHash : blob; certificato : opt blob };
 service : {
-  registra_impronta : (text) -> (Risultato);
-  cancella_impronta : (text) -> (Esito);
-  verifica_impronta : (text) -> (opt Ricevuta) query;
+  registra_impronta : (text) -> (variant { ok : Ricevuta; err : text });
+  revoca_impronta : (text) -> (variant { ok : Ricevuta; err : text });
+  cancella_autore : (text) -> (variant { ok; err : text });
+  verifica_impronta : (text) -> (opt Verifica) query;
+  evento : (nat) -> (opt EventoPubblico) query;
+  testa_catena : () -> (Testa) query;
+  testa_certificata : () -> (TestaCertificata) query;
   totale_documenti : () -> (nat) query;
-  versione : () -> (text) query;
 }

@@ -1,85 +1,83 @@
-# Notarizzazione
+# Cybervault / Notarizzazione
 
-Minimal Motoko canister for the Internet Computer that registers the SHA-256
-hash of a document and returns a timestamp and the caller's Principal.
-Only the hash is stored on-chain, never the document.
+Registro di notarizzazione su Internet Computer (Motoko). Registra l'impronta
+crittografica (commitment) di un documento e la data e l'ora attestate dalla rete.
+Il documento non lascia mai il tuo computer: on-chain non viene scritto alcun
+contenuto del documento.
 
-Canister Motoko minimale per Internet Computer: registra l'impronta SHA-256 di
-un documento e restituisce timestamp e Principal del chiamante. On-chain va
-solo l'hash, mai il documento.
+Versione 0.4.0 - prototipo per revisione. NON pronto per uso critico in produzione.
 
-Version 0.3.0 - first public-review candidate. NOT ready for critical production use.
+## Come funziona
 
-## API
+1. Sul tuo computer `scripts/notarizza.py` calcola C = SHA-256(salt || documento),
+   con un salt casuale di 32 byte, e salva una ricevuta locale con il salt.
+2. Il canister registra C in un registro append-only a catena di hash (formula NT1).
+3. La testa della catena e' certificata dalla subnet (certified data).
+4. Chiunque abbia documento e ricevuta puo' ricalcolare C e verificare la registrazione.
 
-| Function | Type | Description |
+Formula NT1 (documentata per verifiche indipendenti):
+SHA-256( prevHash || utf8("NT1|" id "|" timestamp "|" tipo "|" rif "|" impronta) ),
+tipo R = registrata, V = revocata, rif "-" se assente.
+Il Principal del registrante NON fa parte della catena.
+
+## API del canister
+
+| Funzione | Tipo | Descrizione |
 |---|---|---|
-| registra_impronta(hash) | update | Registers a SHA-256 hex hash (64 chars, case-insensitive). First registration wins; repeating it returns the original receipt without using quota. Anonymous callers are rejected. Limit: 100 new registrations per Principal per 24h. |
-| cancella_impronta(hash) | update | Deletes a record. Only the Principal that registered it can do so. The quota is not reset. |
-| verifica_impronta(hash) | query | Returns the receipt (timestamp, caller) or null. Open to anyone, including anonymous callers. |
-| totale_documenti() | query | Number of registered hashes. |
-| versione() | query | Version string. |
+| registra_impronta(hash) | update | Registra un commitment (64 caratteri esadecimali). Anonimi rifiutati. 100 nuove registrazioni/24h e 1000 in totale per Principal; 50000 in totale. |
+| revoca_impronta(hash) | update | Solo il registrante. Aggiunge un evento di revoca; l'impronta resta e non puo' essere registrata di nuovo. |
+| cancella_autore(hash) | update | Solo il registrante. Rimuove il collegamento con il Principal; impronta, data e catena restano intatte. |
+| verifica_impronta(hash) | query | id, data, stato (attiva/revocata), entryHash. Nessun Principal. |
+| evento(id) | query | Dati pubblici di un evento della catena. |
+| testa_catena() / testa_certificata() | query | Testa della catena; la seconda include il certificato della subnet (chiamarla come query). |
+| totale_documenti() | query | Numero di impronte registrate. |
 
-Timestamp is in nanoseconds since the Unix epoch. State is stable across
-upgrades (persistent actor).
+## Strumenti
 
-## What a receipt proves (and what it does not)
+    python3 scripts/notarizza.py registra <file>     # crea <file>.ricevuta.json
+    python3 scripts/notarizza.py verifica <file>     # ricalcola e verifica sul canister
+    python3 scripts/verifica_catena.py               # ricalcola tutta la catena
+    node scripts/verifica_certificato.mjs            # verifica la firma della subnet sulla testa
+    ./scripts/test.sh                                # 25 test
 
-The receipt says: at the time of registration, this Principal registered this
-hash, according to this canister. It is returned by a query to the canister,
-so by itself it is NOT an independently verifiable cryptographic proof: a third
-party must trust the canister and its controllers.
+La ricevuta contiene il salt segreto: conservala con il documento e non pubblicarla
+(i file *.ricevuta.json sono esclusi da git). Per rendere l'impronta non piu'
+collegabile a te: cancella la ricevuta (salt) e chiama cancella_autore.
 
-Consequences to be aware of:
-- After a deletion, anyone can register the same hash again with a newer
-  timestamp. The absence of a receipt does not prove that a document never
-  existed, and a deleted receipt cannot be proven from this registry.
-- The daily limit is per Principal: someone creating many Principals can bypass it.
-- Anyone who has the document can compute its hash and see when it was
-  registered and by which Principal. A Principal is a pseudonym, but may become
-  personal data if linked to a person.
-- The controllers of the canister can upgrade its code.
+## Cosa prova e cosa NON prova
 
-## Tested
+La registrazione costituisce una validazione temporale elettronica NON qualificata
+ai sensi dell'art. 41, par. 1, del Regolamento (UE) 910/2014: e' ammissibile come
+prova in giudizio, ma il suo valore e' liberamente apprezzato dal giudice e non gode
+delle presunzioni legali riservate alle marche temporali qualificate.
+Per esigenze di data certa opponibile a terzi usa (anche in aggiunta) una marca
+temporale qualificata, la PEC o i servizi notarili.
 
-Run `./scripts/test.sh` (18 checks; add `--full` for the 100-registration limit).
-Covered: malformed hashes, anonymous callers, duplicates, upper-case hashes,
-unauthorised deletion, deletion by the owner, re-registration after deletion,
-consistency of the total.
+NON e': una marca temporale qualificata; un servizio fiduciario qualificato; una
+prova di paternita' o di chi e' l'autore di un'opera; "a prova di manomissione"
+(i controller del canister possono aggiornarne il codice).
 
-Not verified yet: quota reset after 24 hours; the upgrade from 0.2 to 0.3.0
-(an earlier upgrade 0.2 to 0.3-dev preserved state); security audit.
+## Limiti noti
 
-## Build and run locally
+- Il canister non distingue un commitment salato da un hash nudo: la regola del salt
+  e' applicata dallo strumento client, non on-chain. Non registrare hash nudi di
+  documenti con dati personali.
+- Il certificato attesta la testa attuale; la verifica di un singolo evento passa
+  dalla catena.
+- Testato solo su rete locale; nessun audit di sicurezza; reset della quota dopo
+  24 ore non testato; il limite per Principal si aggira con molti Principal.
+- Il commitment resta per sempre on-chain; i Principal e i nodi ICP possono
+  comportare trattamenti e trasferimenti da valutare ai sensi del GDPR.
 
-Requires Node.js, mops, icp-cli and Docker (for the local network).
+## Avvertenza legale
 
-    mops install
-    mops toolchain use moc 2.0.0
-    icp network start -d
-    icp deploy
-    ./scripts/test.sh
+Questo software non costituisce consulenza legale. Prima di offrirlo a terzi va
+verificato con un professionista se il servizio rientri tra i servizi fiduciari
+(eIDAS) e nel perimetro NIS2, e vanno predisposti DPIA, informativa e accordi
+sul trattamento dei dati. Nessuna garanzia.
 
-Calls from the anonymous identity are rejected by design for write calls:
-create an identity with `icp identity new` and set it as default.
-
-## Legal notice (Italia / UE)
-
-This software provides a technical proof of existence and priority. It is NOT
-by itself a qualified electronic time stamp under eIDAS (Reg. EU 910/2014,
-art. 42). Legal value must be assessed with a qualified professional.
-Hashes and Principals may constitute personal data under GDPR: assess your
-obligations before processing data of third parties.
-
-Questo software fornisce una prova tecnica di esistenza e anteriorita'. Non e'
-di per se' una validazione temporale elettronica qualificata ai sensi di
-eIDAS. Il valore legale va verificato con un professionista.
-
-No warranty. Not audited. Do not use in production without a security review.
-
-## License
+## Licenza
 
 Copyright (C) 2026 Khereddine Saadaoui
-
-Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).
-See the LICENSE file. Commercial licensing available on request.
+Licenza GNU Affero General Public License v3.0 (AGPL-3.0). Vedi LICENSE.
+Licenze commerciali disponibili su richiesta.
