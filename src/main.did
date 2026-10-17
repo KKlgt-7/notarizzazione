@@ -4,6 +4,7 @@ type Ricevuta = record { id : nat; timestamp : int; entryHash : blob; caller : p
 type Verifica = record { id : nat; timestamp : int; stato : Stato; entryHash : blob };
 type EventoPubblico = record { id : nat; timestamp : int; tipo : Tipo; rif : opt nat; impronta : text; prevHash : blob; entryHash : blob };
 type Testa = record { lunghezza : nat; entryHash : blob };
+type TestaCertificata = record { lunghezza : nat; entryHash : blob; certificato : opt blob };
 service : {
   registra_impronta : (text) -> (variant { ok : Ricevuta; err : text });
   revoca_impronta : (text) -> (variant { ok : Ricevuta; err : text });
@@ -11,5 +12,6 @@ service : {
   verifica_impronta : (text) -> (opt Verifica) query;
   evento : (nat) -> (opt EventoPubblico) query;
   testa_catena : () -> (Testa) query;
+  testa_certificata : () -> (TestaCertificata) query;
   totale_documenti : () -> (nat) query;
 }

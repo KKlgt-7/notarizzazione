@@ -1,5 +1,6 @@
 import Array "mo:core/Array";
 import Blob "mo:core/Blob";
+import CertifiedData "mo:core/CertifiedData";
 import Int "mo:core/Int";
 import List "mo:core/List";
 import Map "mo:core/Map";
@@ -49,6 +50,7 @@ persistent actor Notarizzazione {
     entryHash : Blob;
   };
   public type Testa = { lunghezza : Nat; entryHash : Blob };
+  public type TestaCertificata = { lunghezza : Nat; entryHash : Blob; certificato : ?Blob };
 
   let FINESTRA_NS : Int = 86_400_000_000_000;
   let MAX_PER_FINESTRA : Nat = 100;
@@ -60,6 +62,9 @@ persistent actor Notarizzazione {
   let quote = Map.empty<Principal, Quota>();
   let registrate = Map.empty<Principal, Nat>();
   var testa : Blob = Blob.fromArray([]);
+
+  // La testa della catena (32 byte) e' certificata dalla subnet.
+  CertifiedData.set(testa);
 
   func normalizza(hash : Text) : ?Text {
     let h = Text.toLower(hash);
@@ -112,6 +117,7 @@ persistent actor Notarizzazione {
     };
     List.add(eventi, e);
     testa := h;
+    CertifiedData.set(h);
     e;
   };
 
@@ -284,6 +290,11 @@ persistent actor Notarizzazione {
 
   public query func testa_catena() : async Testa {
     { lunghezza = List.size(eventi); entryHash = testa };
+  };
+
+  // Da chiamare come query: in una chiamata update il certificato e' null.
+  public query func testa_certificata() : async TestaCertificata {
+    { lunghezza = List.size(eventi); entryHash = testa; certificato = CertifiedData.getCertificate() };
   };
 
   public query func totale_documenti() : async Nat {
