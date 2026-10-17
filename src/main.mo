@@ -1,26 +1,65 @@
+import Array "mo:core/Array";
+import Blob "mo:core/Blob";
+import Int "mo:core/Int";
+import List "mo:core/List";
 import Map "mo:core/Map";
-import Text "mo:core/Text";
-import Time "mo:core/Time";
+import Nat "mo:core/Nat";
 import Principal "mo:core/Principal";
 import Result "mo:core/Result";
+import Text "mo:core/Text";
+import Time "mo:core/Time";
+import Sha256 "mo:sha2/Sha256";
 
 persistent actor Notarizzazione {
 
-  public type Ricevuta = {
+  public type Tipo = { #registrata; #revocata };
+  public type Stato = { #attiva; #revocata };
+
+  // `autore` e `revocataId` sono fuori dall'hash: cancellare l'autore
+  // non rompe la catena.
+  type Evento = {
+    id : Nat;
     timestamp : Int;
-    caller : Principal;
+    tipo : Tipo;
+    rif : ?Nat;
+    impronta : Text;
+    prevHash : Blob;
+    entryHash : Blob;
+    var autore : ?Principal;
+    var revocataId : ?Nat;
   };
 
-  type Quota = {
-    inizio : Int;
-    conteggio : Nat;
+  type Quota = { inizio : Int; conteggio : Nat };
+
+  public type Ricevuta = {
+    id : Nat;
+    timestamp : Int;
+    entryHash : Blob;
+    caller : Principal;
+    nuova : Bool;
   };
+  public type Verifica = { id : Nat; timestamp : Int; stato : Stato; entryHash : Blob };
+  public type EventoPubblico = {
+    id : Nat;
+    timestamp : Int;
+    tipo : Tipo;
+    rif : ?Nat;
+    impronta : Text;
+    prevHash : Blob;
+    entryHash : Blob;
+  };
+  public type Testa = { lunghezza : Nat; entryHash : Blob };
 
   let FINESTRA_NS : Int = 86_400_000_000_000;
   let MAX_PER_FINESTRA : Nat = 100;
+  let MAX_REGISTRAZIONI_PER_PRINCIPAL : Nat = 1_000;
+  let MAX_REGISTRAZIONI : Nat = 50_000;
 
-  let registro = Map.empty<Text, Ricevuta>();
+  let eventi = List.empty<Evento>();
+  let indice = Map.empty<Text, Nat>();
   let quote = Map.empty<Principal, Quota>();
+  let registrate = Map.empty<Principal, Nat>();
+  var testa : Blob = Blob.fromArray([]);
 
   func normalizza(hash : Text) : ?Text {
     let h = Text.toLower(hash);
@@ -32,6 +71,73 @@ persistent actor Notarizzazione {
     ?h;
   };
 
+  func tipoTag(t : Tipo) : Text {
+    switch (t) {
+      case (#registrata) "R";
+      case (#revocata) "V";
+    };
+  };
+
+  func rifTag(r : ?Nat) : Text {
+    switch (r) {
+      case null "-";
+      case (?n) Nat.toText(n);
+    };
+  };
+
+  // Formula (versione "NT1"), documentata per chi vuole ricalcolarla:
+  //   SHA-256( prevHash || utf8("NT1|" id "|" timestamp "|" tipo "|" rif "|" impronta) )
+  // tipo: R = registrata, V = revocata. `autore` e `revocataId` NON fanno parte dell'hash.
+  func calcolaHash(id : Nat, ts : Int, tipo : Tipo, rif : ?Nat, impronta : Text, prev : Blob) : Blob {
+    let corpo = "NT1|" # Nat.toText(id) # "|" # Int.toText(ts) # "|" # tipoTag(tipo) # "|" # rifTag(rif) # "|" # impronta;
+    let bytes = Array.concat(Blob.toArray(prev), Blob.toArray(Text.encodeUtf8(corpo)));
+    Sha256.fromBlob(#sha256, Blob.fromArray(bytes));
+  };
+
+  func aggiungi(tipo : Tipo, rif : ?Nat, impronta : Text, autore : Principal) : Evento {
+    let id = List.size(eventi);
+    let ts = Time.now();
+    let prev = testa;
+    let h = calcolaHash(id, ts, tipo, rif, impronta, prev);
+    let e : Evento = {
+      id;
+      timestamp = ts;
+      tipo;
+      rif;
+      impronta;
+      prevHash = prev;
+      entryHash = h;
+      var autore = ?autore;
+      var revocataId = null;
+    };
+    List.add(eventi, e);
+    testa := h;
+    e;
+  };
+
+  func numeroRegistrate(p : Principal) : Nat {
+    switch (Map.get(registrate, Principal.compare, p)) {
+      case (?n) n;
+      case null 0;
+    };
+  };
+
+  func aggiornaQuota(caller : Principal, ora : Int) : Result.Result<Quota, Text> {
+    switch (Map.get(quote, Principal.compare, caller)) {
+      case (?q) {
+        if (ora - q.inizio < FINESTRA_NS) {
+          if (q.conteggio >= MAX_PER_FINESTRA) {
+            return #err("Limite giornaliero raggiunto, riprova più tardi");
+          };
+          #ok({ inizio = q.inizio; conteggio = q.conteggio + 1 });
+        } else {
+          #ok({ inizio = ora; conteggio = 1 });
+        };
+      };
+      case null { #ok({ inizio = ora; conteggio = 1 }) };
+    };
+  };
+
   public shared ({ caller }) func registra_impronta(hash : Text) : async Result.Result<Ricevuta, Text> {
     if (Principal.isAnonymous(caller)) {
       return #err("Chiamante anonimo non ammesso");
@@ -41,35 +147,42 @@ persistent actor Notarizzazione {
       case (?v) v;
     };
 
-    switch (Map.get(registro, Text.compare, h)) {
-      case (?esistente) #ok(esistente);
-      case null {
-        let ora = Time.now();
-        let nuova : Quota = switch (Map.get(quote, Principal.compare, caller)) {
-          case (?q) {
-            if (ora - q.inizio < FINESTRA_NS) {
-              if (q.conteggio >= MAX_PER_FINESTRA) {
-                return #err("Limite giornaliero raggiunto, riprova più tardi");
-              };
-              { inizio = q.inizio; conteggio = q.conteggio + 1 };
-            } else {
-              { inizio = ora; conteggio = 1 };
+    switch (Map.get(indice, Text.compare, h)) {
+      case (?id) {
+        switch (List.get(eventi, id)) {
+          case null { #err("Errore interno") };
+          case (?e) {
+            if (e.revocataId != null) {
+              return #err("Impronta revocata: non registrabile di nuovo");
             };
+            #ok({ id = e.id; timestamp = e.timestamp; entryHash = e.entryHash; caller; nuova = false });
           };
-          case null { { inizio = ora; conteggio = 1 } };
         };
-        Map.add(quote, Principal.compare, caller, nuova);
-
-        let ricevuta : Ricevuta = { timestamp = ora; caller };
-        Map.add(registro, Text.compare, h, ricevuta);
-        #ok(ricevuta);
+      };
+      case null {
+        if (Map.size(indice) >= MAX_REGISTRAZIONI) {
+          return #err("Registro pieno");
+        };
+        let n = numeroRegistrate(caller);
+        if (n >= MAX_REGISTRAZIONI_PER_PRINCIPAL) {
+          return #err("Limite di registrazioni per Principal raggiunto");
+        };
+        let ora = Time.now();
+        let nuovaQuota = switch (aggiornaQuota(caller, ora)) {
+          case (#err(m)) { return #err(m) };
+          case (#ok(q)) q;
+        };
+        Map.add(quote, Principal.compare, caller, nuovaQuota);
+        Map.add(registrate, Principal.compare, caller, n + 1);
+        let e = aggiungi(#registrata, null, h, caller);
+        Map.add(indice, Text.compare, h, e.id);
+        #ok({ id = e.id; timestamp = e.timestamp; entryHash = e.entryHash; caller; nuova = true });
       };
     };
   };
 
-  // Solo chi ha registrato l'impronta puo' cancellarla.
-  // La quota giornaliera NON viene modificata.
-  public shared ({ caller }) func cancella_impronta(hash : Text) : async Result.Result<(), Text> {
+  // Solo chi ha registrato puo' revocare. Aggiunge un evento alla catena.
+  public shared ({ caller }) func revoca_impronta(hash : Text) : async Result.Result<Ricevuta, Text> {
     if (Principal.isAnonymous(caller)) {
       return #err("Chiamante anonimo non ammesso");
     };
@@ -77,30 +190,103 @@ persistent actor Notarizzazione {
       case null { return #err("Hash non valido: atteso SHA-256 esadecimale (64 caratteri)") };
       case (?v) v;
     };
-    switch (Map.get(registro, Text.compare, h)) {
-      case null { #err("Impronta non trovata") };
-      case (?ricevuta) {
-        if (ricevuta.caller != caller) {
-          return #err("Non autorizzato: solo chi ha registrato puo' cancellare");
+    let id = switch (Map.get(indice, Text.compare, h)) {
+      case null { return #err("Impronta non trovata") };
+      case (?v) v;
+    };
+    switch (List.get(eventi, id)) {
+      case null { #err("Errore interno") };
+      case (?e) {
+        if (e.autore != ?caller) {
+          return #err("Non autorizzato: solo chi ha registrato puo' revocare");
         };
-        ignore Map.remove(registro, Text.compare, h);
+        if (e.revocataId != null) {
+          return #err("Gia' revocata");
+        };
+        let r = aggiungi(#revocata, ?e.id, h, caller);
+        e.revocataId := ?r.id;
+        #ok({ id = r.id; timestamp = r.timestamp; entryHash = r.entryHash; caller; nuova = true });
+      };
+    };
+  };
+
+  // Cancella il collegamento con il Principal (registrazione e, se c'e', revoca).
+  // La catena resta valida. Dopo questo passo nessuno puo' piu' revocare.
+  public shared ({ caller }) func cancella_autore(hash : Text) : async Result.Result<(), Text> {
+    if (Principal.isAnonymous(caller)) {
+      return #err("Chiamante anonimo non ammesso");
+    };
+    let h = switch (normalizza(hash)) {
+      case null { return #err("Hash non valido: atteso SHA-256 esadecimale (64 caratteri)") };
+      case (?v) v;
+    };
+    let id = switch (Map.get(indice, Text.compare, h)) {
+      case null { return #err("Impronta non trovata") };
+      case (?v) v;
+    };
+    switch (List.get(eventi, id)) {
+      case null { #err("Errore interno") };
+      case (?e) {
+        if (e.autore != ?caller) {
+          return #err("Non autorizzato: solo chi ha registrato puo' cancellare il collegamento");
+        };
+        e.autore := null;
+        switch (e.revocataId) {
+          case (?rid) {
+            switch (List.get(eventi, rid)) {
+              case (?r) { r.autore := null };
+              case null {};
+            };
+          };
+          case null {};
+        };
         #ok;
       };
     };
   };
 
-  public query func verifica_impronta(hash : Text) : async ?Ricevuta {
+  public query func verifica_impronta(hash : Text) : async ?Verifica {
     switch (normalizza(hash)) {
       case null null;
-      case (?h) Map.get(registro, Text.compare, h);
+      case (?h) {
+        switch (Map.get(indice, Text.compare, h)) {
+          case null null;
+          case (?id) {
+            switch (List.get(eventi, id)) {
+              case null null;
+              case (?e) {
+                let stato : Stato = if (e.revocataId == null) #attiva else #revocata;
+                ?{ id = e.id; timestamp = e.timestamp; stato; entryHash = e.entryHash };
+              };
+            };
+          };
+        };
+      };
     };
   };
 
-  public query func totale_documenti() : async Nat {
-    Map.size(registro);
+  public query func evento(id : Nat) : async ?EventoPubblico {
+    switch (List.get(eventi, id)) {
+      case null null;
+      case (?e) {
+        ?{
+          id = e.id;
+          timestamp = e.timestamp;
+          tipo = e.tipo;
+          rif = e.rif;
+          impronta = e.impronta;
+          prevHash = e.prevHash;
+          entryHash = e.entryHash;
+        };
+      };
+    };
   };
 
-  public query func versione() : async Text {
-    "0.3.0";
+  public query func testa_catena() : async Testa {
+    { lunghezza = List.size(eventi); entryHash = testa };
+  };
+
+  public query func totale_documenti() : async Nat {
+    Map.size(indice);
   };
 };
