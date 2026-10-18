@@ -1,0 +1,19 @@
+# Endpoint esportati dal Wasm ma NON parte dell'interfaccia Candid pubblica (src/main.did).
+# Sono generati dal compilatore Motoko (moc 2.0.0) o sono agganci di sistema dell'Internet Computer.
+# Usato da: ic-wasm <wasm> check-endpoints --candid src/main.did --hidden src/endpoint_nascosti.txt
+# Ogni riga in piu' o in meno fa fallire il controllo: aggiornare solo dopo averne capito il motivo.
+
+# Agganci di sistema IC
+canister_init
+canister_pre_upgrade
+canister_post_upgrade
+canister_global_timer
+
+# Runtime Motoko (persistenza ortogonale, GC, chiamate asincrone)
+canister_update:@motoko_async_destabilization
+canister_update:@motoko_async_stabilization
+canister_update:__motoko_async_helper
+canister_update:__motoko_destabilize_after_upgrade
+canister_update:__motoko_gc_trigger
+canister_update:__motoko_stabilize_before_upgrade
+canister_query:__motoko_runtime_information

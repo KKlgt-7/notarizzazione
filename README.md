@@ -5,7 +5,7 @@ crittografica (commitment) di un documento e la data e l'ora attestate dalla ret
 Il documento non lascia mai il tuo computer: on-chain non viene scritto alcun
 contenuto del documento.
 
-Versione 0.8.0 - prototipo per revisione. NON pronto per uso critico in produzione.
+Versione 0.9.0 - prototipo per revisione. NON pronto per uso critico in produzione.
 
 ## Come funziona
 
@@ -114,6 +114,18 @@ Struttura dell'albero certificato: `["eventi", be64(id)]` -> entryHash, `["testa
 Dopo ogni upgrade da una versione precedente alla 0.8 un controllore esegue `certifica_lotto` finche' `stato_certificazione` restituisce `completo = true`.
 
 **Codice di terze parti:** `src/certificazione/` e' un porting a mo:core di [ic-certification](https://github.com/nomeata/ic-certification) di Joachim Breitner, licenza Apache-2.0 (vedi `src/certificazione/LICENSE-ic-certification`), generato da `scripts/porta_certificazione.py`.
+
+## Build verificabile
+
+Chiunque puo' controllare che il canister esegua esattamente il codice di questo repository:
+
+```
+git clone <repository> && cd notarizzazione && git checkout v0.9.0
+mops install
+bash scripts/build_verificabile.sh --rete ic --canister <id-del-canister>
+```
+
+Lo script ricompila con le versioni bloccate (moc 2.0.0, mo:core 2.6.2, mo:sha2 0.2.5), applica gli stessi passi della recipe di icp-cli, verifica che gli endpoint esportati corrispondano a `src/main.did` (piu' quelli di sistema elencati in `src/endpoint_nascosti.txt`) e confronta lo SHA-256 con il module hash pubblico del canister. Esito atteso: `BUILD VERIFICATA`. Gli hash di ogni versione sono nel CHANGELOG.
 
 ## Licenza
 
