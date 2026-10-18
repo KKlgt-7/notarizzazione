@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1
+
+### Aggiunto
+- `scripts/cicli.py`: controllo di salute del canister (cicli, consumo a riposo, autonomia prima del congelamento, freezing threshold, visibilita' di log/snapshot/stato, numero di controller). AVVISO sotto 180 giorni, RICARICA ORA sotto 90; codice di uscita 1 se serve intervenire.
+- Nessuna modifica al canister: hash del Wasm invariato.
+
 ## 0.9.0
 
 ### Aggiunto
