@@ -5,7 +5,7 @@ crittografica (commitment) di un documento e la data e l'ora attestate dalla ret
 Il documento non lascia mai il tuo computer: on-chain non viene scritto alcun
 contenuto del documento.
 
-Versione 0.7.0 - prototipo per revisione. NON pronto per uso critico in produzione.
+Versione 0.8.0 - prototipo per revisione. NON pronto per uso critico in produzione.
 
 ## Come funziona
 
@@ -101,6 +101,19 @@ node scripts/verifica.mjs --rete ic     # mainnet
 ```
 
 Lo script ricalcola l'intera catena NT1 e controlla che la testa sia firmata dalla subnet Internet Computer (certified data). Esito atteso: `CATENA OK` e `CERTIFICATO OK`.
+
+Prova di un singolo documento, senza scaricare la catena (certificato + witness dell'albero):
+
+```
+node scripts/verifica.mjs --evento 0
+node scripts/verifica.mjs --evento 0 --archivio   # prova conservata: accetta certificati vecchi e ne riporta la data
+```
+
+Struttura dell'albero certificato: `["eventi", be64(id)]` -> entryHash, `["testa"]` -> testa della catena, `["lunghezza"]` -> be64(numero di eventi). be64 = intero senza segno a 8 byte, big-endian.
+
+Dopo ogni upgrade da una versione precedente alla 0.8 un controllore esegue `certifica_lotto` finche' `stato_certificazione` restituisce `completo = true`.
+
+**Codice di terze parti:** `src/certificazione/` e' un porting a mo:core di [ic-certification](https://github.com/nomeata/ic-certification) di Joachim Breitner, licenza Apache-2.0 (vedi `src/certificazione/LICENSE-ic-certification`), generato da `scripts/porta_certificazione.py`.
 
 ## Licenza
 

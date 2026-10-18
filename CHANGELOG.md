@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.8.0
+
+### Aggiunto
+- Albero certificato (CertTree): ogni evento e' in `["eventi", be64(id)]`, con `["testa"]` e `["lunghezza"]`; la radice e' il certified data del canister.
+- `prova_evento(id)` (query): evento + certificato + witness, verificabile senza scaricare la catena.
+- `certifica_lotto(max)` (solo controllori) e `stato_certificazione()`: backfill a lotti degli eventi precedenti.
+- `verifica.mjs`: verifica con `@dfinity/certificate-verification` 4 (firma BLS, freschezza 5 min, witness); `--evento N` per la prova del singolo evento, `--archivio` per prove conservate; 'Unknown' trattato come errore.
+- `src/certificazione/`: porting a mo:core di `ic-certification` (Apache-2.0), generato da `scripts/porta_certificazione.py` a partire dal commit 443a340.
+- Seconda migrazione `20261019_090000`: campi `certStore` e `certificatiFino`.
+- `test.sh`: 34 controlli.
+
+### Cambiato
+- Il certified data e' ora la radice dell'albero, non piu' la testa: `testa_certificata` restituisce anche il `witness`.
+
+### Rimosso
+- `scripts/verifica_certificato.mjs` (sostituito da `verifica.mjs`).
+
+### Procedura di upgrade
+- snapshot -> deploy -> `certifica_lotto` finche' `completo = true` -> verifica.
+
 ## 0.7.0
 
 ### Aggiunto
