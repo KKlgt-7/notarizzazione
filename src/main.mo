@@ -14,7 +14,7 @@ import Time "mo:core/Time";
 import Sha256 "mo:sha2/Sha256";
 import CertTree "certificazione/CertTree";
 
-persistent actor Notarizzazione {
+actor Notarizzazione {
 
   public type Tipo = { #registrata; #revocata };
   public type Stato = { #attiva; #revocata };
@@ -87,7 +87,7 @@ persistent actor Notarizzazione {
   // be64 = intero senza segno a 8 byte, big-endian.
 
   func normalizza(hash : Text) : ?Text {
-    let h = Text.toLower(hash);
+    let h = hash.toLower();
     if (h.size() != 64) return null;
     for (c in h.chars()) {
       let ok = (c >= '0' and c <= '9') or (c >= 'a' and c <= 'f');
@@ -106,7 +106,7 @@ persistent actor Notarizzazione {
   func rifTag(r : ?Nat) : Text {
     switch (r) {
       case null "-";
-      case (?n) Nat.toText(n);
+      case (?n) n.toText();
     };
   };
 
@@ -114,14 +114,14 @@ persistent actor Notarizzazione {
   //   SHA-256( prevHash || utf8("NT1|" id "|" timestamp "|" tipo "|" rif "|" impronta) )
   // tipo: R = registrata, V = revocata. `autore` e `revocataId` NON fanno parte dell'hash.
   func calcolaHash(id : Nat, ts : Int, tipo : Tipo, rif : ?Nat, impronta : Text, prev : Blob) : Blob {
-    let corpo = "NT1|" # Nat.toText(id) # "|" # Int.toText(ts) # "|" # tipoTag(tipo) # "|" # rifTag(rif) # "|" # impronta;
-    let bytes = Array.concat(Blob.toArray(prev), Blob.toArray(Text.encodeUtf8(corpo)));
-    Sha256.fromBlob(#sha256, Blob.fromArray(bytes));
+    let corpo = "NT1|" # id.toText() # "|" # ts.toText() # "|" # tipoTag(tipo) # "|" # rifTag(rif) # "|" # impronta;
+    let bytes = prev.toArray().concat(corpo.encodeUtf8().toArray());
+    Sha256.fromBlob(#sha256, bytes.toBlob());
   };
 
   func be64(n : Nat) : Blob {
-    let x = Nat64.fromNat(n);
-    Blob.fromArray(Array.tabulate<Nat8>(8, func(i) = Nat8.fromNat(Nat64.toNat((x >> Nat64.fromNat(8 * (7 - i))) & 0xff))));
+    let x = n.toNat64();
+    Array.tabulate<Nat8>(8, func(i) = ((x >> (56 - 8 * i.toNat64())) & 0xff).toNat().toNat8()).toBlob();
   };
 
   func pathEvento(id : Nat) : [Blob] { [Text.encodeUtf8("eventi"), be64(id)] };
@@ -130,7 +130,7 @@ persistent actor Notarizzazione {
 
   func certificaTesta() {
     ct.put(PATH_TESTA, testa);
-    ct.put(PATH_LUNGHEZZA, be64(List.size(eventi)));
+    ct.put(PATH_LUNGHEZZA, be64(eventi.size()));
     ct.setCertifiedData();
   };
 
@@ -138,7 +138,7 @@ persistent actor Notarizzazione {
   certificaTesta();
 
   func aggiungi(tipo : Tipo, rif : ?Nat, impronta : Text, autore : Principal) : Evento {
-    let id = List.size(eventi);
+    let id = eventi.size();
     let ts = Time.now();
     let prev = testa;
     let h = calcolaHash(id, ts, tipo, rif, impronta, prev);
@@ -153,7 +153,7 @@ persistent actor Notarizzazione {
       var autore = ?autore;
       var revocataId = null;
     };
-    List.add(eventi, e);
+    eventi.add(e);
     testa := h;
     ct.put(pathEvento(id), h);
     if (certificatiFino == id) certificatiFino := id + 1;
@@ -162,42 +162,42 @@ persistent actor Notarizzazione {
   };
 
   func eAutorizzato(p : Principal) : Bool {
-    switch (Map.get(autorizzati, Principal.compare, p)) {
+    switch (autorizzati.get(p)) {
       case (?_) true;
       case null false;
     };
   };
 
   public shared ({ caller }) func autorizza(p : Principal) : async Result.Result<(), Text> {
-    if (not Principal.isController(caller)) {
+    if (not caller.isController()) {
       return #err("Solo un controllore puo autorizzare");
     };
-    if (Principal.isAnonymous(p)) {
+    if (p.isAnonymous()) {
       return #err("Il principal anonimo non puo essere autorizzato");
     };
-    Map.add(autorizzati, Principal.compare, p, ());
+    autorizzati.add(p, ());
     #ok;
   };
 
   public shared ({ caller }) func revoca_autorizzazione(p : Principal) : async Result.Result<(), Text> {
-    if (not Principal.isController(caller)) {
+    if (not caller.isController()) {
       return #err("Solo un controllore puo revocare autorizzazioni");
     };
-    ignore Map.remove(autorizzati, Principal.compare, p);
+    autorizzati.remove(p);
     #ok;
   };
 
   // Backfill a lotti degli eventi registrati prima della v0.8. Solo controllori.
   // Da chiamare dopo l'upgrade finche' `completo` = true. Idempotente.
   public shared ({ caller }) func certifica_lotto(max : Nat) : async Result.Result<StatoCertificazione, Text> {
-    if (not Principal.isController(caller)) {
+    if (not caller.isController()) {
       return #err("Solo un controllore puo certificare gli eventi");
     };
-    let n = List.size(eventi);
+    let n = eventi.size();
     let limite = if (max > MAX_LOTTO) MAX_LOTTO else max;
     var fatti = 0;
     while (certificatiFino < n and fatti < limite) {
-      switch (List.get(eventi, certificatiFino)) {
+      switch (eventi.get(certificatiFino)) {
         case (?e) { ct.put(pathEvento(e.id), e.entryHash) };
         case null { return #err("Errore interno") };
       };
@@ -209,7 +209,7 @@ persistent actor Notarizzazione {
   };
 
   func statoCertificazione() : StatoCertificazione {
-    let n = List.size(eventi);
+    let n = eventi.size();
     { certificatiFino; totaleEventi = n; completo = certificatiFino >= n };
   };
 
@@ -222,14 +222,14 @@ persistent actor Notarizzazione {
   };
 
   func numeroRegistrate(p : Principal) : Nat {
-    switch (Map.get(registrate, Principal.compare, p)) {
+    switch (registrate.get(p)) {
       case (?n) n;
       case null 0;
     };
   };
 
   func aggiornaQuota(caller : Principal, ora : Int) : Result.Result<Quota, Text> {
-    switch (Map.get(quote, Principal.compare, caller)) {
+    switch (quote.get(caller)) {
       case (?q) {
         if (ora - q.inizio < FINESTRA_NS) {
           if (q.conteggio >= MAX_PER_FINESTRA) {
@@ -245,7 +245,7 @@ persistent actor Notarizzazione {
   };
 
   public shared ({ caller }) func registra_impronta(hash : Text) : async Result.Result<Ricevuta, Text> {
-    if (Principal.isAnonymous(caller)) {
+    if (caller.isAnonymous()) {
       return #err("Chiamante anonimo non ammesso");
     };
     if (not eAutorizzato(caller)) {
@@ -256,9 +256,9 @@ persistent actor Notarizzazione {
       case (?v) v;
     };
 
-    switch (Map.get(indice, Text.compare, h)) {
+    switch (indice.get(h)) {
       case (?id) {
-        switch (List.get(eventi, id)) {
+        switch (eventi.get(id)) {
           case null { #err("Errore interno") };
           case (?e) {
             if (e.revocataId != null) {
@@ -272,7 +272,7 @@ persistent actor Notarizzazione {
         };
       };
       case null {
-        if (Map.size(indice) >= MAX_REGISTRAZIONI) {
+        if (indice.size() >= MAX_REGISTRAZIONI) {
           return #err("Registro pieno");
         };
         let n = numeroRegistrate(caller);
@@ -284,10 +284,10 @@ persistent actor Notarizzazione {
           case (#err(m)) { return #err(m) };
           case (#ok(q)) q;
         };
-        Map.add(quote, Principal.compare, caller, nuovaQuota);
-        Map.add(registrate, Principal.compare, caller, n + 1);
+        quote.add(caller, nuovaQuota);
+        registrate.add(caller, n + 1);
         let e = aggiungi(#registrata, null, h, caller);
-        Map.add(indice, Text.compare, h, e.id);
+        indice.add(h, e.id);
         #ok({ id = e.id; timestamp = e.timestamp; entryHash = e.entryHash; caller; nuova = true });
       };
     };
@@ -295,18 +295,18 @@ persistent actor Notarizzazione {
 
   // Solo chi ha registrato puo' revocare. Aggiunge un evento alla catena.
   public shared ({ caller }) func revoca_impronta(hash : Text) : async Result.Result<Ricevuta, Text> {
-    if (Principal.isAnonymous(caller)) {
+    if (caller.isAnonymous()) {
       return #err("Chiamante anonimo non ammesso");
     };
     let h = switch (normalizza(hash)) {
       case null { return #err("Hash non valido: atteso SHA-256 esadecimale (64 caratteri)") };
       case (?v) v;
     };
-    let id = switch (Map.get(indice, Text.compare, h)) {
+    let id = switch (indice.get(h)) {
       case null { return #err("Impronta non trovata") };
       case (?v) v;
     };
-    switch (List.get(eventi, id)) {
+    switch (eventi.get(id)) {
       case null { #err("Errore interno") };
       case (?e) {
         if (e.autore != ?caller) {
@@ -325,18 +325,18 @@ persistent actor Notarizzazione {
   // Cancella il collegamento con il Principal (registrazione e, se c'e', revoca).
   // La catena resta valida. Dopo questo passo nessuno puo' piu' revocare.
   public shared ({ caller }) func cancella_autore(hash : Text) : async Result.Result<(), Text> {
-    if (Principal.isAnonymous(caller)) {
+    if (caller.isAnonymous()) {
       return #err("Chiamante anonimo non ammesso");
     };
     let h = switch (normalizza(hash)) {
       case null { return #err("Hash non valido: atteso SHA-256 esadecimale (64 caratteri)") };
       case (?v) v;
     };
-    let id = switch (Map.get(indice, Text.compare, h)) {
+    let id = switch (indice.get(h)) {
       case null { return #err("Impronta non trovata") };
       case (?v) v;
     };
-    switch (List.get(eventi, id)) {
+    switch (eventi.get(id)) {
       case null { #err("Errore interno") };
       case (?e) {
         if (e.autore != ?caller) {
@@ -345,7 +345,7 @@ persistent actor Notarizzazione {
         e.autore := null;
         switch (e.revocataId) {
           case (?rid) {
-            switch (List.get(eventi, rid)) {
+            switch (eventi.get(rid)) {
               case (?r) { r.autore := null };
               case null {};
             };
@@ -361,10 +361,10 @@ persistent actor Notarizzazione {
     switch (normalizza(hash)) {
       case null null;
       case (?h) {
-        switch (Map.get(indice, Text.compare, h)) {
+        switch (indice.get(h)) {
           case null null;
           case (?id) {
-            switch (List.get(eventi, id)) {
+            switch (eventi.get(id)) {
               case null null;
               case (?e) {
                 let stato : Stato = if (e.revocataId == null) #attiva else #revocata;
@@ -378,7 +378,7 @@ persistent actor Notarizzazione {
   };
 
   public query func evento(id : Nat) : async ?EventoPubblico {
-    switch (List.get(eventi, id)) {
+    switch (eventi.get(id)) {
       case null null;
       case (?e) {
         ?{
@@ -396,54 +396,54 @@ persistent actor Notarizzazione {
 
   // Eventi pubblici a pagine: al massimo 100 per chiamata.
   public query func eventi_pagina(da : Nat, quanti : Nat) : async [EventoPubblico] {
-    let n = List.size(eventi);
+    let n = eventi.size();
     let max = if (quanti > 100) 100 else quanti;
     let fine = if (da + max > n) n else da + max;
     let out = List.empty<EventoPubblico>();
     var i = da;
     while (i < fine) {
-      switch (List.get(eventi, i)) {
+      switch (eventi.get(i)) {
         case (?e) {
-          List.add(out, { id = e.id; timestamp = e.timestamp; tipo = e.tipo; rif = e.rif; impronta = e.impronta; prevHash = e.prevHash; entryHash = e.entryHash });
+          out.add({ id = e.id; timestamp = e.timestamp; tipo = e.tipo; rif = e.rif; impronta = e.impronta; prevHash = e.prevHash; entryHash = e.entryHash });
         };
         case null {};
       };
       i += 1;
     };
-    List.toArray(out);
+    out.toArray();
   };
 
   // Prova di un singolo evento: chiamare come query. null se l'evento non esiste
   // o non e' ancora nell'albero (backfill in corso).
   public query func prova_evento(id : Nat) : async ?ProvaEvento {
     if (id >= certificatiFino) return null;
-    switch (List.get(eventi, id)) {
+    switch (eventi.get(id)) {
       case null null;
       case (?e) {
         ?{
           evento = { id = e.id; timestamp = e.timestamp; tipo = e.tipo; rif = e.rif; impronta = e.impronta; prevHash = e.prevHash; entryHash = e.entryHash };
           certificato = CertifiedData.getCertificate();
-          witness = ct.encodeWitness(ct.reveals([pathEvento(id), PATH_TESTA, PATH_LUNGHEZZA].vals()));
+          witness = ct.encodeWitness(ct.reveals([pathEvento(id), PATH_TESTA, PATH_LUNGHEZZA].values()));
         };
       };
     };
   };
 
   public query func testa_catena() : async Testa {
-    { lunghezza = List.size(eventi); entryHash = testa };
+    { lunghezza = eventi.size(); entryHash = testa };
   };
 
   // Da chiamare come query: in una chiamata update il certificato e' null.
   public query func testa_certificata() : async TestaCertificata {
     {
-      lunghezza = List.size(eventi);
+      lunghezza = eventi.size();
       entryHash = testa;
       certificato = CertifiedData.getCertificate();
-      witness = ct.encodeWitness(ct.reveals([PATH_TESTA, PATH_LUNGHEZZA].vals()));
+      witness = ct.encodeWitness(ct.reveals([PATH_TESTA, PATH_LUNGHEZZA].values()));
     };
   };
 
   public query func totale_documenti() : async Nat {
-    Map.size(indice);
+    indice.size();
   };
 };

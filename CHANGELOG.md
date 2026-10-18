@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.2
+
+### Cambiato
+- `src/main.mo`: zero avvisi del compilatore. Sostituite le funzioni deprecate di mo:core (`Blob.fromArray`, `Nat64.fromNat`, `Nat8.fromNat`, `.vals()`) e adottata la notazione a punto di Motoko 2; rimosso il `persistent` ridondante (in moc 2 ogni actor e' persistente).
+- Nessun cambiamento di comportamento: interfaccia Candid e firma dello stato stabile identiche alla 0.9.1, nessuna migrazione; `be64` verificato byte per byte (stesso albero certificato).
+- Restano volutamente gli avvisi in `src/certificazione/` (output dello script di porting) e nella migrazione `20261018_120000` (mai modificabile).
+
+### Hash del Wasm (moc 2.0.0, recipe @dfinity/motoko@v5.0.0)
+- `404141f26b7457045e6f03d32d25b6b85222cb401c97765f3bc2256dc8da7906`
+
 ## 0.9.1
 
 ### Aggiunto
