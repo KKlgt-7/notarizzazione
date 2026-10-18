@@ -5,7 +5,7 @@ crittografica (commitment) di un documento e la data e l'ora attestate dalla ret
 Il documento non lascia mai il tuo computer: on-chain non viene scritto alcun
 contenuto del documento.
 
-Versione 0.6.0 - prototipo per revisione. NON pronto per uso critico in produzione.
+Versione 0.7.0 - prototipo per revisione. NON pronto per uso critico in produzione.
 
 ## Come funziona
 
@@ -89,6 +89,18 @@ Questo software non costituisce consulenza legale. Prima di offrirlo a terzi va
 verificato con un professionista se il servizio rientri tra i servizi fiduciari
 (eIDAS) e nel perimetro NIS2, e vanno predisposti DPIA, informativa e accordi
 sul trattamento dei dati. Nessuna garanzia.
+
+## Verifica indipendente
+
+Chiunque puo' verificare il registro senza fidarsi di noi, con la libreria ufficiale DFINITY:
+
+```
+npm install
+node scripts/verifica.mjs              # rete locale
+node scripts/verifica.mjs --rete ic     # mainnet
+```
+
+Lo script ricalcola l'intera catena NT1 e controlla che la testa sia firmata dalla subnet Internet Computer (certified data). Esito atteso: `CATENA OK` e `CERTIFICATO OK`.
 
 ## Licenza
 
