@@ -73,6 +73,9 @@ check "dopo cancella_autore nessuno puo' agire" "Non autorizzato" "$(call cancel
 
 check "verifica indipendente della catena" "CATENA OK" "$(python3 "$(dirname "$0")/verifica_catena.py" "$CAN" 2>&1)"
 check "verifica JS @icp-sdk/core (catena + certificato)" "CERTIFICATO OK" "$(node "$(dirname "$0")/verifica.mjs" --canister "$CAN" 2>&1)"
+check "non controllore non puo certificare" "Solo un controllore" "$(call certifica_lotto "(10)" --identity "$OTHER")"
+check "albero certificato completo" "completo = true" "$(call stato_certificazione "()")"
+check "prova del singolo evento (witness)" "PROVA EVENTO OK" "$(node "$(dirname "$0")/verifica.mjs" --canister "$CAN" --evento 0 2>&1)"
 
 echo
 echo "Riuscite: $PASS  Fallite: $FAIL"

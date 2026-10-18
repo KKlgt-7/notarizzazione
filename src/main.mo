@@ -5,11 +5,14 @@ import Int "mo:core/Int";
 import List "mo:core/List";
 import Map "mo:core/Map";
 import Nat "mo:core/Nat";
+import Nat64 "mo:core/Nat64";
+import Nat8 "mo:core/Nat8";
 import Principal "mo:core/Principal";
 import Result "mo:core/Result";
 import Text "mo:core/Text";
 import Time "mo:core/Time";
 import Sha256 "mo:sha2/Sha256";
+import CertTree "certificazione/CertTree";
 
 persistent actor Notarizzazione {
 
@@ -50,7 +53,11 @@ persistent actor Notarizzazione {
     entryHash : Blob;
   };
   public type Testa = { lunghezza : Nat; entryHash : Blob };
-  public type TestaCertificata = { lunghezza : Nat; entryHash : Blob; certificato : ?Blob };
+  // v0.8: `certificato` copre la radice dell'albero certificato; `witness` rivela
+  // ["testa"] e ["lunghezza"] dentro quell'albero.
+  public type TestaCertificata = { lunghezza : Nat; entryHash : Blob; certificato : ?Blob; witness : Blob };
+  public type ProvaEvento = { evento : EventoPubblico; certificato : ?Blob; witness : Blob };
+  public type StatoCertificazione = { certificatiFino : Nat; totaleEventi : Nat; completo : Bool };
 
   transient let FINESTRA_NS : Int = 86_400_000_000_000;
   transient let MAX_PER_FINESTRA : Nat = 100;
@@ -65,9 +72,19 @@ persistent actor Notarizzazione {
   var testa : Blob;
   // Chi puo' registrare: gestita solo dai controllori del canister.
   let autorizzati : Map.Map<Principal, ()>;
+  // v0.8 (migrazione 20261019_090000): albero certificato e cursore del backfill.
+  // Tutti gli eventi con id < certificatiFino sono nell'albero.
+  let certStore : CertTree.Store;
+  var certificatiFino : Nat;
 
-  // La testa della catena (32 byte) e' certificata dalla subnet.
-  CertifiedData.set(testa);
+  transient let ct = CertTree.Ops(certStore);
+  transient let MAX_LOTTO : Nat = 500;
+
+  // Albero certificato (radice firmata dalla subnet):
+  //   ["eventi", be64(id)] -> entryHash dell'evento (32 byte)
+  //   ["testa"]            -> testa della catena
+  //   ["lunghezza"]        -> be64(numero di eventi)
+  // be64 = intero senza segno a 8 byte, big-endian.
 
   func normalizza(hash : Text) : ?Text {
     let h = Text.toLower(hash);
@@ -102,6 +119,24 @@ persistent actor Notarizzazione {
     Sha256.fromBlob(#sha256, Blob.fromArray(bytes));
   };
 
+  func be64(n : Nat) : Blob {
+    let x = Nat64.fromNat(n);
+    Blob.fromArray(Array.tabulate<Nat8>(8, func(i) = Nat8.fromNat(Nat64.toNat((x >> Nat64.fromNat(8 * (7 - i))) & 0xff))));
+  };
+
+  func pathEvento(id : Nat) : [Blob] { [Text.encodeUtf8("eventi"), be64(id)] };
+  transient let PATH_TESTA : [Blob] = [Text.encodeUtf8("testa")];
+  transient let PATH_LUNGHEZZA : [Blob] = [Text.encodeUtf8("lunghezza")];
+
+  func certificaTesta() {
+    ct.put(PATH_TESTA, testa);
+    ct.put(PATH_LUNGHEZZA, be64(List.size(eventi)));
+    ct.setCertifiedData();
+  };
+
+  // A ogni installazione e upgrade: testa e lunghezza nell'albero, radice certificata.
+  certificaTesta();
+
   func aggiungi(tipo : Tipo, rif : ?Nat, impronta : Text, autore : Principal) : Evento {
     let id = List.size(eventi);
     let ts = Time.now();
@@ -120,7 +155,9 @@ persistent actor Notarizzazione {
     };
     List.add(eventi, e);
     testa := h;
-    CertifiedData.set(h);
+    ct.put(pathEvento(id), h);
+    if (certificatiFino == id) certificatiFino := id + 1;
+    certificaTesta();
     e;
   };
 
@@ -148,6 +185,36 @@ persistent actor Notarizzazione {
     };
     ignore Map.remove(autorizzati, Principal.compare, p);
     #ok;
+  };
+
+  // Backfill a lotti degli eventi registrati prima della v0.8. Solo controllori.
+  // Da chiamare dopo l'upgrade finche' `completo` = true. Idempotente.
+  public shared ({ caller }) func certifica_lotto(max : Nat) : async Result.Result<StatoCertificazione, Text> {
+    if (not Principal.isController(caller)) {
+      return #err("Solo un controllore puo certificare gli eventi");
+    };
+    let n = List.size(eventi);
+    let limite = if (max > MAX_LOTTO) MAX_LOTTO else max;
+    var fatti = 0;
+    while (certificatiFino < n and fatti < limite) {
+      switch (List.get(eventi, certificatiFino)) {
+        case (?e) { ct.put(pathEvento(e.id), e.entryHash) };
+        case null { return #err("Errore interno") };
+      };
+      certificatiFino += 1;
+      fatti += 1;
+    };
+    certificaTesta();
+    #ok(statoCertificazione());
+  };
+
+  func statoCertificazione() : StatoCertificazione {
+    let n = List.size(eventi);
+    { certificatiFino; totaleEventi = n; completo = certificatiFino >= n };
+  };
+
+  public query func stato_certificazione() : async StatoCertificazione {
+    statoCertificazione();
   };
 
   public shared query ({ caller }) func sono_autorizzato() : async Bool {
@@ -346,13 +413,34 @@ persistent actor Notarizzazione {
     List.toArray(out);
   };
 
+  // Prova di un singolo evento: chiamare come query. null se l'evento non esiste
+  // o non e' ancora nell'albero (backfill in corso).
+  public query func prova_evento(id : Nat) : async ?ProvaEvento {
+    if (id >= certificatiFino) return null;
+    switch (List.get(eventi, id)) {
+      case null null;
+      case (?e) {
+        ?{
+          evento = { id = e.id; timestamp = e.timestamp; tipo = e.tipo; rif = e.rif; impronta = e.impronta; prevHash = e.prevHash; entryHash = e.entryHash };
+          certificato = CertifiedData.getCertificate();
+          witness = ct.encodeWitness(ct.reveals([pathEvento(id), PATH_TESTA, PATH_LUNGHEZZA].vals()));
+        };
+      };
+    };
+  };
+
   public query func testa_catena() : async Testa {
     { lunghezza = List.size(eventi); entryHash = testa };
   };
 
   // Da chiamare come query: in una chiamata update il certificato e' null.
   public query func testa_certificata() : async TestaCertificata {
-    { lunghezza = List.size(eventi); entryHash = testa; certificato = CertifiedData.getCertificate() };
+    {
+      lunghezza = List.size(eventi);
+      entryHash = testa;
+      certificato = CertifiedData.getCertificate();
+      witness = ct.encodeWitness(ct.reveals([PATH_TESTA, PATH_LUNGHEZZA].vals()));
+    };
   };
 
   public query func totale_documenti() : async Nat {
