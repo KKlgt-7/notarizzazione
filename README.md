@@ -5,7 +5,7 @@ crittografica (commitment) di un documento e la data e l'ora attestate dalla ret
 Il documento non lascia mai il tuo computer: on-chain non viene scritto alcun
 contenuto del documento.
 
-Versione 0.5.0 - prototipo per revisione. NON pronto per uso critico in produzione.
+Versione 0.6.0 - prototipo per revisione. NON pronto per uso critico in produzione.
 
 ## Come funziona
 
@@ -45,6 +45,13 @@ Il Principal del registrante NON fa parte della catena.
 La ricevuta contiene il salt segreto: conservala con il documento e non pubblicarla
 (i file *.ricevuta.json sono esclusi da git). Per rendere l'impronta non piu'
 collegabile a te: cancella la ricevuta (salt) e chiama cancella_autore.
+
+## Aggiornamenti e migrazioni
+
+Lo stato del canister e' inizializzato dalla catena di migrazioni in src/migrations/
+(mops). Un file di migrazione gia' applicato non va mai modificato, rinominato o
+cancellato: ogni cambio di struttura va in un nuovo file con timestamp successivo.
+Prima di ogni deploy: mops check.
 
 ## Cosa prova e cosa NON prova
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+- Migrazioni mops: campi stabili dichiarati solo con il tipo, valori iniziali da
+  src/migrations/20261018_120000.mo; costanti transient.
+- Regola: un file di migrazione applicato non si modifica mai; ogni cambio di
+  struttura dei dati va in un nuovo file.
+
 ## 0.5.1
 - Query eventi_pagina(da, quanti): eventi pubblici a pagine (max 100).
 - verifica_catena.py e pacchetto_prova.py scaricano la catena a pagine.
