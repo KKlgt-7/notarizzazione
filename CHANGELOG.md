@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+### Aggiunto
+- `scripts/verifica.mjs`: verificatore completo con la libreria ufficiale DFINITY `@icp-sdk/core`. Scarica gli eventi via query paginate, ricalcola la catena NT1 e verifica la firma della subnet sulla testa (certified data). Funziona in locale e su mainnet (`--rete ic`).
+- `test.sh`: 31 controlli; il verificatore JS confrontato con quello Python.
+
+### Note
+- Nessuna modifica al canister: stessa interfaccia, nessuna migrazione.
+- Gli script Python restano come verifica incrociata.
+
 ## 0.6.0
 - Migrazioni mops: campi stabili dichiarati solo con il tipo, valori iniziali da
   src/migrations/20261018_120000.mo; costanti transient.
