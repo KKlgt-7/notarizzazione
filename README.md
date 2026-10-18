@@ -5,7 +5,7 @@ crittografica (commitment) di un documento e la data e l'ora attestate dalla ret
 Il documento non lascia mai il tuo computer: on-chain non viene scritto alcun
 contenuto del documento.
 
-Versione 0.4.0 - prototipo per revisione. NON pronto per uso critico in produzione.
+Versione 0.5.0 - prototipo per revisione. NON pronto per uso critico in produzione.
 
 ## Come funziona
 
@@ -24,9 +24,11 @@ Il Principal del registrante NON fa parte della catena.
 
 | Funzione | Tipo | Descrizione |
 |---|---|---|
-| registra_impronta(hash) | update | Registra un commitment (64 caratteri esadecimali). Anonimi rifiutati. 100 nuove registrazioni/24h e 1000 in totale per Principal; 50000 in totale. |
+| registra_impronta(hash) | update | Registra un commitment (64 caratteri esadecimali). Solo Principal autorizzati; anonimi rifiutati. Se l'impronta e' gia' di un altro utente: errore, nessuna ricevuta. 100 nuove registrazioni/24h e 1000 in totale per Principal; 50000 in totale. |
 | revoca_impronta(hash) | update | Solo il registrante. Aggiunge un evento di revoca; l'impronta resta e non puo' essere registrata di nuovo. |
 | cancella_autore(hash) | update | Solo il registrante. Rimuove il collegamento con il Principal; impronta, data e catena restano intatte. |
+| autorizza(p) / revoca_autorizzazione(p) | update | Solo i controllori del canister: abilitano o disabilitano chi puo' registrare. |
+| sono_autorizzato() | query | Dice al chiamante se e' autorizzato a registrare. |
 | verifica_impronta(hash) | query | id, data, stato (attiva/revocata), entryHash. Nessun Principal. |
 | evento(id) | query | Dati pubblici di un evento della catena. |
 | testa_catena() / testa_certificata() | query | Testa della catena; la seconda include il certificato della subnet (chiamarla come query). |
@@ -38,7 +40,7 @@ Il Principal del registrante NON fa parte della catena.
     python3 scripts/notarizza.py verifica <file>     # ricalcola e verifica sul canister
     python3 scripts/verifica_catena.py               # ricalcola tutta la catena
     node scripts/verifica_certificato.mjs            # verifica la firma della subnet sulla testa
-    ./scripts/test.sh                                # 25 test
+    ./scripts/test.sh                                # 30 test (chiede la password di cybervault-prod per autorizzare le identita' di test)
 
 La ricevuta contiene il salt segreto: conservala con il documento e non pubblicarla
 (i file *.ricevuta.json sono esclusi da git). Per rendere l'impronta non piu'
@@ -68,6 +70,11 @@ prova di paternita' o di chi e' l'autore di un'opera; "a prova di manomissione"
   24 ore non testato; il limite per Principal si aggira con molti Principal.
 - Il commitment resta per sempre on-chain; i Principal e i nodi ICP possono
   comportare trattamenti e trasferimenti da valutare ai sensi del GDPR.
+- Dopo cancella_autore il Principal resta nelle tabelle interne dei limiti (contatore e
+  inizio della finestra giornaliera): non esposte da alcuna funzione, ma leggibili dai
+  nodi della subnet; da valutare nella DPIA.
+- Registrare richiede l'autorizzazione di un controllore: chi gestisce il canister
+  decide chi puo' usarlo.
 
 ## Avvertenza legale
 

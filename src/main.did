@@ -9,6 +9,9 @@ service : {
   registra_impronta : (text) -> (variant { ok : Ricevuta; err : text });
   revoca_impronta : (text) -> (variant { ok : Ricevuta; err : text });
   cancella_autore : (text) -> (variant { ok; err : text });
+  autorizza : (principal) -> (variant { ok; err : text });
+  revoca_autorizzazione : (principal) -> (variant { ok; err : text });
+  sono_autorizzato : () -> (bool) query;
   verifica_impronta : (text) -> (opt Verifica) query;
   evento : (nat) -> (opt EventoPubblico) query;
   testa_catena : () -> (Testa) query;
