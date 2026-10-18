@@ -52,18 +52,19 @@ persistent actor Notarizzazione {
   public type Testa = { lunghezza : Nat; entryHash : Blob };
   public type TestaCertificata = { lunghezza : Nat; entryHash : Blob; certificato : ?Blob };
 
-  let FINESTRA_NS : Int = 86_400_000_000_000;
-  let MAX_PER_FINESTRA : Nat = 100;
-  let MAX_REGISTRAZIONI_PER_PRINCIPAL : Nat = 1_000;
-  let MAX_REGISTRAZIONI : Nat = 50_000;
+  transient let FINESTRA_NS : Int = 86_400_000_000_000;
+  transient let MAX_PER_FINESTRA : Nat = 100;
+  transient let MAX_REGISTRAZIONI_PER_PRINCIPAL : Nat = 1_000;
+  transient let MAX_REGISTRAZIONI : Nat = 50_000;
 
-  let eventi = List.empty<Evento>();
-  let indice = Map.empty<Text, Nat>();
-  let quote = Map.empty<Principal, Quota>();
-  let registrate = Map.empty<Principal, Nat>();
-  var testa : Blob = Blob.fromArray([]);
+  // Campi stabili: solo tipo, il valore iniziale viene da src/migrations/.
+  let eventi : List.List<Evento>;
+  let indice : Map.Map<Text, Nat>;
+  let quote : Map.Map<Principal, Quota>;
+  let registrate : Map.Map<Principal, Nat>;
+  var testa : Blob;
   // Chi puo' registrare: gestita solo dai controllori del canister.
-  let autorizzati = Map.empty<Principal, ()>();
+  let autorizzati : Map.Map<Principal, ()>;
 
   // La testa della catena (32 byte) e' certificata dalla subnet.
   CertifiedData.set(testa);

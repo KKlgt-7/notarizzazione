@@ -2,8 +2,11 @@
 core = "2.6.2"
 sha2 = "0.2.5"
 
-[canisters]
-notarizzazione = "src/main.mo"
+[canisters.notarizzazione]
+main = "src/main.mo"
+
+[canisters.notarizzazione.migrations]
+chain = "src/migrations"
 
 [toolchain]
 moc = "2.0.0"
