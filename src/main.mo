@@ -62,6 +62,8 @@ persistent actor Notarizzazione {
   let quote = Map.empty<Principal, Quota>();
   let registrate = Map.empty<Principal, Nat>();
   var testa : Blob = Blob.fromArray([]);
+  // Chi puo' registrare: gestita solo dai controllori del canister.
+  let autorizzati = Map.empty<Principal, ()>();
 
   // La testa della catena (32 byte) e' certificata dalla subnet.
   CertifiedData.set(testa);
@@ -121,6 +123,36 @@ persistent actor Notarizzazione {
     e;
   };
 
+  func eAutorizzato(p : Principal) : Bool {
+    switch (Map.get(autorizzati, Principal.compare, p)) {
+      case (?_) true;
+      case null false;
+    };
+  };
+
+  public shared ({ caller }) func autorizza(p : Principal) : async Result.Result<(), Text> {
+    if (not Principal.isController(caller)) {
+      return #err("Solo un controllore puo autorizzare");
+    };
+    if (Principal.isAnonymous(p)) {
+      return #err("Il principal anonimo non puo essere autorizzato");
+    };
+    Map.add(autorizzati, Principal.compare, p, ());
+    #ok;
+  };
+
+  public shared ({ caller }) func revoca_autorizzazione(p : Principal) : async Result.Result<(), Text> {
+    if (not Principal.isController(caller)) {
+      return #err("Solo un controllore puo revocare autorizzazioni");
+    };
+    ignore Map.remove(autorizzati, Principal.compare, p);
+    #ok;
+  };
+
+  public shared query ({ caller }) func sono_autorizzato() : async Bool {
+    eAutorizzato(caller);
+  };
+
   func numeroRegistrate(p : Principal) : Nat {
     switch (Map.get(registrate, Principal.compare, p)) {
       case (?n) n;
@@ -148,6 +180,9 @@ persistent actor Notarizzazione {
     if (Principal.isAnonymous(caller)) {
       return #err("Chiamante anonimo non ammesso");
     };
+    if (not eAutorizzato(caller)) {
+      return #err("Non autorizzato a registrare");
+    };
     let h = switch (normalizza(hash)) {
       case null { return #err("Hash non valido: atteso SHA-256 esadecimale (64 caratteri)") };
       case (?v) v;
@@ -160,6 +195,9 @@ persistent actor Notarizzazione {
           case (?e) {
             if (e.revocataId != null) {
               return #err("Impronta revocata: non registrabile di nuovo");
+            };
+            if (e.autore != ?caller) {
+              return #err("Impronta registrata da un altro utente");
             };
             #ok({ id = e.id; timestamp = e.timestamp; entryHash = e.entryHash; caller; nuova = false });
           };

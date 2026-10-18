@@ -22,8 +22,17 @@ check_eq() { if [ "$2" = "$3" ]; then ok "$1"; else ko "$1 (atteso: $2, ottenuto
 
 icp identity new "$OWNER" --storage plaintext >/dev/null 2>&1
 icp identity new "$OTHER" --storage plaintext >/dev/null 2>&1
+STRANGER="t-x-$RUN"
+icp identity new "$STRANGER" --storage plaintext >/dev/null 2>&1
+P_OWNER=$(icp identity principal --identity "$OWNER")
+P_OTHER=$(icp identity principal --identity "$OTHER")
+echo "Autorizzo le identita di test: inserisci la password di cybervault-prod quando richiesta"
+check "controllore autorizza OWNER" "variant { ok }" "$(icp canister call "$CAN" autorizza "(principal \"$P_OWNER\")" --identity cybervault-prod)"
+check "controllore autorizza OTHER" "variant { ok }" "$(icp canister call "$CAN" autorizza "(principal \"$P_OTHER\")" --identity cybervault-prod)"
+check "non controllore non puo autorizzare" "Solo un controllore" "$(call autorizza "(principal \"$P_OTHER\")" --identity "$OTHER")"
 
 H=$(hashof a)
+check "non autorizzato non puo registrare" "Non autorizzato a registrare" "$(call registra_impronta "(\"$(hashof z)\")" --identity "$STRANGER")"
 UP=$(echo "$H" | tr a-f A-F)
 G=$(printf 'g%.0s' $(seq 1 64))
 T0=$(total)
@@ -38,6 +47,7 @@ check_eq "totale +1" "$((T0+1))" "$(total)"
 check_eq "catena +1 evento" "$((L0+1))" "$(lung)"
 check "duplicato: ricevuta esistente" "nuova = false" "$(call registra_impronta "(\"$H\")" --identity "$OWNER")"
 check_eq "duplicato: catena invariata" "$((L0+1))" "$(lung)"
+check "duplicato da un altro: nessuna ricevuta" "registrata da un altro" "$(call registra_impronta "(\"$H\")" --identity "$OTHER")"
 
 V=$(call verifica_impronta "(\"$H\")" --identity anonymous)
 check "verifica anonima: attiva" "attiva" "$V"

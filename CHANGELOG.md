@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+- Lista di autorizzati: solo i Principal abilitati da un controllore possono registrare
+  (autorizza, revoca_autorizzazione, sono_autorizzato). Chiude il rischio di riempimento
+  del registro con Principal creati a volonta'.
+- Duplicato di un altro utente: errore invece di una ricevuta.
+- Test: 30 controlli.
+
+## 0.4.1
+- scripts/pacchetto_prova.py: pacchetto di prova esportabile.
+
 ## 0.4.0
 - Registro append-only a catena di hash (formula NT1), ricalcolabile da terzi.
 - Revoca come nuovo evento; un'impronta revocata non puo' essere registrata di nuovo.
