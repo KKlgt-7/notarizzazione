@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.0
+
+### Cambiato
+- `calcolaHash` a basso consumo di memoria: i byte della formula NT1 vengono scritti a pezzi nello SHA-256 incrementale di mo:sha2 e i numeri convertiti in cifre con aritmetica a 64 bit (`Int.toText` su un timestamp in nanosecondi allocava ~11 KB). Formula NT1 identica: verificata su 3.005 casi e su una catena reale di 6.002 eventi (5.000 creati con la v0.9.2, 1.002 con la v0.10.0).
+- Nessuna migrazione; interfaccia Candid identica.
+
+### Aggiunto
+- `scripts/carico.mjs`: prova di carico solo locale (identita' di prova con chiavi in /tmp).
+
+### Misure (rete locale)
+- Memoria temporanea per registrazione: da 40 KB a 27 KB (-33%). Dati vivi: ~3,5 KB per evento.
+- 5.000 registrazioni: 0 errori, ~16,6 milioni di cicli per registrazione; prova di un singolo documento ~1,6 KB (certificato 1.169 byte + witness 396 byte); verifica completa di 5.000 eventi in 2 s.
+
+### Hash del Wasm (moc 2.0.0, recipe @dfinity/motoko@v5.0.0)
+- `210ff7c71146823e2761ccff96428ab0f80e63af286bc19d29960b920f395469`
+
 ## 0.9.2
 
 ### Cambiato

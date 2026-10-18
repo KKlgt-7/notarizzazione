@@ -5,7 +5,7 @@ crittografica (commitment) di un documento e la data e l'ora attestate dalla ret
 Il documento non lascia mai il tuo computer: on-chain non viene scritto alcun
 contenuto del documento.
 
-Versione 0.9.2 - prototipo per revisione. NON pronto per uso critico in produzione.
+Versione 0.10.0 - prototipo per revisione. NON pronto per uso critico in produzione.
 
 ## Come funziona
 
