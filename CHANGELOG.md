@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0
+
+### Aggiunto
+- `scripts/build_verificabile.sh`: ricostruisce il Wasm con gli stessi passi della recipe `@dfinity/motoko@v5.0.0` (mops build + metadati `moc:version` e `template:type`), controlla gli endpoint con `ic-wasm check-endpoints` e confronta lo SHA-256 con il module hash del canister.
+- `src/endpoint_nascosti.txt`: elenco esplicito degli endpoint di sistema e del runtime Motoko esclusi dall'interfaccia Candid.
+- `test.sh`: 35 controlli.
+
+### Hash del Wasm (moc 2.0.0, recipe @dfinity/motoko@v5.0.0)
+- `59433cfbbc6e9f0f87882ef0ee8eec19d447b84a8a7012d818a0f7cb94f193ef`
+- Codice del canister invariato rispetto alla 0.8.0: stesso hash.
+- Verificato: due build consecutive identiche; build da copia pulita del tag in altra cartella identica.
+
 ## 0.8.0
 
 ### Aggiunto
