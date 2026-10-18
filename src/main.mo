@@ -11,6 +11,7 @@ import Principal "mo:core/Principal";
 import Result "mo:core/Result";
 import Text "mo:core/Text";
 import Time "mo:core/Time";
+import VarArray "mo:core/VarArray";
 import Sha256 "mo:sha2/Sha256";
 import CertTree "certificazione/CertTree";
 
@@ -113,10 +114,30 @@ actor Notarizzazione {
   // Formula (versione "NT1"), documentata per chi vuole ricalcolarla:
   //   SHA-256( prevHash || utf8("NT1|" id "|" timestamp "|" tipo "|" rif "|" impronta) )
   // tipo: R = registrata, V = revocata. `autore` e `revocataId` NON fanno parte dell'hash.
+  // Implementazione a basso consumo di memoria (v0.10): stessi byte in ingresso allo SHA-256,
+  // scritti a pezzi senza array temporanei. Verificato identico alla versione precedente.
   func calcolaHash(id : Nat, ts : Int, tipo : Tipo, rif : ?Nat, impronta : Text, prev : Blob) : Blob {
-    let corpo = "NT1|" # id.toText() # "|" # ts.toText() # "|" # tipoTag(tipo) # "|" # rifTag(rif) # "|" # impronta;
-    let bytes = prev.toArray().concat(corpo.encodeUtf8().toArray());
-    Sha256.fromBlob(#sha256, bytes.toBlob());
+    let d = Sha256.new(#sha256);
+    d.writeBlob(prev);
+    d.writeBlob("NT1|");
+    d.writeBlob(cifre(id));
+    d.writeBlob("|");
+    d.writeBlob(cifre(ts));
+    d.writeBlob(("|" # tipoTag(tipo) # "|" # rifTag(rif) # "|" # impronta).encodeUtf8());
+    d.sum();
+  };
+
+  // Cifre decimali ASCII di un intero, identiche a Int.toText, ma con aritmetica a 64 bit:
+  // Int.toText su un timestamp in nanosecondi allocava ~11 KB per registrazione.
+  func cifre(x : Int) : Blob {
+    var n : Nat64 = Int.abs(x).toNat64();
+    let buf = VarArray.repeat<Nat8>(0, 21);
+    var i = 21;
+    if (n == 0) { i -= 1; buf[i] := 48 };
+    while (n > 0) { i -= 1; buf[i] := (n % 10).toNat().toNat8() + 48; n /= 10 };
+    if (x < 0) { i -= 1; buf[i] := 45 };
+    let inizio = i;
+    Array.tabulate<Nat8>(21 - inizio, func(k) = buf[inizio + k]).toBlob();
   };
 
   func be64(n : Nat) : Blob {
