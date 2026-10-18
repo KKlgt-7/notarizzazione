@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+- Query eventi_pagina(da, quanti): eventi pubblici a pagine (max 100).
+- verifica_catena.py e pacchetto_prova.py scaricano la catena a pagine.
+
 ## 0.5.0
 - Lista di autorizzati: solo i Principal abilitati da un controllore possono registrare
   (autorizza, revoca_autorizzazione, sono_autorizzato). Chiude il rischio di riempimento

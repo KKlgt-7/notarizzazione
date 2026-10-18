@@ -326,6 +326,25 @@ persistent actor Notarizzazione {
     };
   };
 
+  // Eventi pubblici a pagine: al massimo 100 per chiamata.
+  public query func eventi_pagina(da : Nat, quanti : Nat) : async [EventoPubblico] {
+    let n = List.size(eventi);
+    let max = if (quanti > 100) 100 else quanti;
+    let fine = if (da + max > n) n else da + max;
+    let out = List.empty<EventoPubblico>();
+    var i = da;
+    while (i < fine) {
+      switch (List.get(eventi, i)) {
+        case (?e) {
+          List.add(out, { id = e.id; timestamp = e.timestamp; tipo = e.tipo; rif = e.rif; impronta = e.impronta; prevHash = e.prevHash; entryHash = e.entryHash });
+        };
+        case null {};
+      };
+      i += 1;
+    };
+    List.toArray(out);
+  };
+
   public query func testa_catena() : async Testa {
     { lunghezza = List.size(eventi); entryHash = testa };
   };

@@ -14,6 +14,7 @@ service : {
   sono_autorizzato : () -> (bool) query;
   verifica_impronta : (text) -> (opt Verifica) query;
   evento : (nat) -> (opt EventoPubblico) query;
+  eventi_pagina : (nat, nat) -> (vec EventoPubblico) query;
   testa_catena : () -> (Testa) query;
   testa_certificata : () -> (TestaCertificata) query;
   totale_documenti : () -> (nat) query;
