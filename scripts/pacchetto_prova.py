@@ -52,8 +52,8 @@ def main():
     n = int(testa.split("lunghezza = ")[1].split(" ")[0].replace("_", ""))
     with open(os.path.join(dest, "catena_eventi.txt"), "w") as f:
         f.write(testa)
-        for i in range(n):
-            f.write(f"\n### evento {i}\n" + icp("evento", f"({i})"))
+        for da in range(0, n, 100):
+            f.write(f"\n### eventi da {da}\n" + icp("eventi_pagina", f"({da} : nat, 100 : nat)"))
 
     esiti = esegui([sys.executable, os.path.join(QUI, "notarizza.py"), "verifica", doc, ric])
     esiti += esegui([sys.executable, os.path.join(QUI, "verifica_catena.py"), CAN])
