@@ -42,8 +42,8 @@ const idlFactory = ({ IDL }) => {
   });
 };
 
-const canisterId = Principal.fromText(opt("--canister",
-  execFileSync("icp", ["canister", "status", "notarizzazione", "--id-only"], { encoding: "utf8" }).trim()));
+const canisterId = Principal.fromText(opt("--canister", null) ??
+  execFileSync("icp", ["canister", "status", "notarizzazione", "--id-only"], { encoding: "utf8" }).trim());
 const attore = async (identity) => {
   const agent = await HttpAgent.create({ host: HOST, identity, shouldFetchRootKey: true });
   return Actor.createActor(idlFactory, { agent, canisterId });

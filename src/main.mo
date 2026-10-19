@@ -11,9 +11,8 @@ import Principal "mo:core/Principal";
 import Result "mo:core/Result";
 import Text "mo:core/Text";
 import Time "mo:core/Time";
-import VarArray "mo:core/VarArray";
-import Sha256 "mo:sha2/Sha256";
 import CertTree "certificazione/CertTree";
+import NT1 "NT1";
 
 actor Notarizzazione {
 
@@ -97,55 +96,20 @@ actor Notarizzazione {
     ?h;
   };
 
-  func tipoTag(t : Tipo) : Text {
-    switch (t) {
-      case (#registrata) "R";
-      case (#revocata) "V";
-    };
-  };
-
-  func rifTag(r : ?Nat) : Text {
-    switch (r) {
-      case null "-";
-      case (?n) n.toText();
-    };
-  };
-
   // Formula (versione "NT1"), documentata per chi vuole ricalcolarla:
   //   SHA-256( prevHash || utf8("NT1|" id "|" timestamp "|" tipo "|" rif "|" impronta) )
   // tipo: R = registrata, V = revocata. `autore` e `revocataId` NON fanno parte dell'hash.
-  // Implementazione a basso consumo di memoria (v0.10): stessi byte in ingresso allo SHA-256,
-  // scritti a pezzi senza array temporanei. Verificato identico alla versione precedente.
-  func calcolaHash(id : Nat, ts : Int, tipo : Tipo, rif : ?Nat, impronta : Text, prev : Blob) : Blob {
-    let d = Sha256.new(#sha256);
-    d.writeBlob(prev);
-    d.writeBlob("NT1|");
-    d.writeBlob(cifre(id));
-    d.writeBlob("|");
-    d.writeBlob(cifre(ts));
-    d.writeBlob(("|" # tipoTag(tipo) # "|" # rifTag(rif) # "|" # impronta).encodeUtf8());
-    d.sum();
-  };
-
-  // Cifre decimali ASCII di un intero, identiche a Int.toText, ma con aritmetica a 64 bit:
-  // Int.toText su un timestamp in nanosecondi allocava ~11 KB per registrazione.
-  func cifre(x : Int) : Blob {
-    var n : Nat64 = Int.abs(x).toNat64();
-    let buf = VarArray.repeat<Nat8>(0, 21);
-    var i = 21;
-    if (n == 0) { i -= 1; buf[i] := 48 };
-    while (n > 0) { i -= 1; buf[i] := (n % 10).toNat().toNat8() + 48; n /= 10 };
-    if (x < 0) { i -= 1; buf[i] := 45 };
-    let inizio = i;
-    Array.tabulate<Nat8>(21 - inizio, func(k) = buf[inizio + k]).toBlob();
-  };
+  // Implementazione in src/NT1.mo (v0.12: un solo Digest riusato); stessi byte della v0.10/v0.11,
+  // verificato con scripts/test_equivalenza.sh.
+  transient let nt1 = NT1.Hasher();
 
   func be64(n : Nat) : Blob {
     let x = n.toNat64();
     Array.tabulate<Nat8>(8, func(i) = ((x >> (56 - 8 * i.toNat64())) & 0xff).toNat().toNat8()).toBlob();
   };
 
-  func pathEvento(id : Nat) : [Blob] { [Text.encodeUtf8("eventi"), be64(id)] };
+  transient let EVENTI : Blob = "eventi";
+  func pathEvento(id : Nat) : [Blob] { [EVENTI, be64(id)] };
   transient let PATH_TESTA : [Blob] = [Text.encodeUtf8("testa")];
   transient let PATH_LUNGHEZZA : [Blob] = [Text.encodeUtf8("lunghezza")];
 
@@ -162,7 +126,7 @@ actor Notarizzazione {
     let id = eventi.size();
     let ts = Time.now();
     let prev = testa;
-    let h = calcolaHash(id, ts, tipo, rif, impronta, prev);
+    let h = nt1.hash(id, ts, tipo, rif, impronta, prev);
     let e : Evento = {
       id;
       timestamp = ts;

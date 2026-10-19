@@ -78,6 +78,20 @@ check "albero certificato completo" "completo = true" "$(call stato_certificazio
 check "prova del singolo evento (witness)" "PROVA EVENTO OK" "$(node "$(dirname "$0")/verifica.mjs" --canister "$CAN" --evento 0 2>&1)"
 check "build verificata (Wasm = module hash)" "BUILD VERIFICATA" "$(bash "$(dirname "$0")/build_verificabile.sh" --canister "$CAN" 2>&1)"
 
+# Porting riproducibile: src/certificazione = output di porta_certificazione.py sul commit esatto di ic-certification
+porting() {
+  local t; t="$(mktemp -d)"
+  git clone -q https://github.com/nomeata/ic-certification.git "$t/ic" 2>&1 || { echo "clone non riuscito"; rm -rf "$t"; return; }
+  git -C "$t/ic" checkout -q 443a34010eb277f6fec7dd3567d18c08bf8645c2 2>&1
+  if [ "$(git -C "$t/ic" rev-parse HEAD)" != "443a34010eb277f6fec7dd3567d18c08bf8645c2" ]; then echo "commit diverso"; rm -rf "$t"; return; fi
+  python3 -I "$(dirname "$0")/porta_certificazione.py" "$t/ic" "$t/out" >/dev/null 2>&1 \
+    && diff -r "$(dirname "$0")/../src/certificazione" "$t/out" && echo "PORTING RIPRODUCIBILE"
+  rm -rf "$t"
+}
+check "porting riproducibile (ic-certification 443a340)" "PORTING RIPRODUCIBILE" "$(porting 2>&1)"
+check "impresa.sh aggiorna: canister sparito (locale avviso, mainnet errore)" "Fallite: 0" "$(bash "$(dirname "$0")/test_impresa.sh" 2>&1)"
+check "equivalenza v0.11.1 -> attuale (radice, witness, NT1)" "EQUIVALENZA OK" "$(bash "$(dirname "$0")/test_equivalenza.sh" --eventi 1000 --nt1 1000 --misura 50 2>&1)"
+
 echo
 echo "Riuscite: $PASS  Fallite: $FAIL"
 [ "$FAIL" -eq 0 ]

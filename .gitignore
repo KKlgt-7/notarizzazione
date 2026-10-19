@@ -10,3 +10,4 @@ dfx-log.txt
 *.ricevuta.json
 *.prova/
 __pycache__/
+.equivalenza/

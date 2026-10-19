@@ -10,10 +10,12 @@
 # - Controller: SOLO cybervault-prod (il cliente non e' mai controller).
 # - Freezing threshold 90 giorni gia' alla creazione.
 # - L'etichetta dell'impresa resta SOLO nel registro privato locale ~/cybervault-registro (mai on-chain, mai su git).
+# - aggiorna: in locale un canister del registro che non esiste piu' (rete riavviata) viene saltato con un
+#   AVVISO; con --rete ic e' un errore bloccante, come ogni stato non leggibile.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ID_PROD="cybervault-prod"
-REG_DIR="$HOME/cybervault-registro"; REG="$REG_DIR/imprese.tsv"
+REG_DIR="${CYBERVAULT_REGISTRO:-$HOME/cybervault-registro}"; REG="$REG_DIR/imprese.tsv"   # variabile solo per i test
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 RETE=(-n local); NOME_RETE="locale"; SUBNET=(); ETICHETTA=""
 while [ $# -gt 0 ]; do
@@ -55,7 +57,15 @@ case "$cmd" in
     [[ "$H" =~ ^[0-9a-f]{64}$ ]] || { echo "build non riuscita" >&2; exit 1; }
     echo "  nuovo hash $H"
     awk -F'\t' -v r="$NOME_RETE" '$2==r && $6!="chiusa"{print $3"\t"$4}' "$REG" | while IFS=$'\t' read -r ET ID; do
-      ATT="$(icp canister status "$ID" "${RETE[@]}" 2>/dev/null </dev/null | sed -n 's/.*[Mm]odule hash: *0x\([0-9a-fA-F]*\).*/\1/p')"
+      if ! STATO="$(icp canister status "$ID" "${RETE[@]}" 2>&1 </dev/null)"; then
+        # In locale la rete puo' essere stata riavviata (stato perso): il canister si salta con un avviso.
+        # Su mainnet un canister del registro che non esiste e' sempre un errore bloccante.
+        if echo "$STATO" | grep -qF "Canister $ID was not found" && [ "$NOME_RETE" = "locale" ]; then
+          echo "AVVISO: $ET ($ID) non esiste piu' sulla rete locale (rete riavviata?): saltata"; continue
+        fi
+        echo "STOP: stato di $ET ($ID) non leggibile su $NOME_RETE, nessun upgrade: $(echo "$STATO" | head -1)" >&2; exit 1
+      fi
+      ATT="$(echo "$STATO" | sed -n 's/.*[Mm]odule hash: *0x\([0-9a-fA-F]*\).*/\1/p')"
       if [ "$ATT" = "$H" ]; then echo "== $ET ($ID): gia' aggiornata"; continue; fi
       echo "== $ET ($ID): da ${ATT:0:12} a ${H:0:12} - 4 password di $ID_PROD (stop, snapshot, start, upgrade)"
       icp canister stop "$ID" "${RETE[@]}" --identity "$ID_PROD" </dev/tty
