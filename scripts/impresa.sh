@@ -10,8 +10,9 @@
 # - Controller: SOLO cybervault-prod (il cliente non e' mai controller).
 # - Freezing threshold 90 giorni gia' alla creazione.
 # - L'etichetta dell'impresa resta SOLO nel registro privato locale ~/cybervault-registro (mai on-chain, mai su git).
-# - aggiorna: in locale un canister del registro che non esiste piu' (rete riavviata) viene saltato con un
-#   AVVISO; con --rete ic e' un errore bloccante, come ogni stato non leggibile.
+# - aggiorna: in locale un canister del registro che non esiste piu' o di cui cybervault-prod non e'
+#   controller (rete riavviata, ID riassegnato) viene saltato con un AVVISO; con --rete ic e' un errore
+#   bloccante, come ogni stato non leggibile. Il controllo avviene prima di stop/snapshot/upgrade.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ID_PROD="cybervault-prod"
@@ -56,6 +57,9 @@ case "$cmd" in
     H="$(bash scripts/build_verificabile.sh --solo-hash --salva "$WASM" | tail -1)"
     [[ "$H" =~ ^[0-9a-f]{64}$ ]] || { echo "build non riuscita" >&2; exit 1; }
     echo "  nuovo hash $H"
+    # Principal da `identity list`: non carica la chiave, quindi nessuna password.
+    P_PROD="$(icp identity list 2>/dev/null </dev/null | sed 's/^[* ]*//' | awk -v n="$ID_PROD" '$1==n{print $2}')"
+    [[ "$P_PROD" =~ ^[a-z0-9]{5}(-[a-z0-9]{1,5})+$ ]] || { echo "STOP: principal di $ID_PROD non trovato" >&2; exit 1; }
     awk -F'\t' -v r="$NOME_RETE" '$2==r && $6!="chiusa"{print $3"\t"$4}' "$REG" | while IFS=$'\t' read -r ET ID; do
       if ! STATO="$(icp canister status "$ID" "${RETE[@]}" 2>&1 </dev/null)"; then
         # In locale la rete puo' essere stata riavviata (stato perso): il canister si salta con un avviso.
@@ -64,6 +68,14 @@ case "$cmd" in
           echo "AVVISO: $ET ($ID) non esiste piu' sulla rete locale (rete riavviata?): saltata"; continue
         fi
         echo "STOP: stato di $ET ($ID) non leggibile su $NOME_RETE, nessun upgrade: $(echo "$STATO" | head -1)" >&2; exit 1
+      fi
+      # Prima di stop/snapshot/upgrade: il canister deve essere nostro (cybervault-prod tra i controller).
+      # In locale, dopo un riavvio della rete, lo stesso ID puo' essere stato dato a un altro canister.
+      if ! echo "$STATO" | sed -n 's/.*controller: *//p' | grep -qxF "$P_PROD"; then
+        if [ "$NOME_RETE" = "locale" ]; then
+          echo "AVVISO: $ET ($ID): $ID_PROD non e' controller (ID riassegnato dopo un riavvio?): saltata"; continue
+        fi
+        echo "STOP: $ET ($ID): $ID_PROD non e' controller su $NOME_RETE, nessun upgrade" >&2; exit 1
       fi
       ATT="$(echo "$STATO" | sed -n 's/.*[Mm]odule hash: *0x\([0-9a-fA-F]*\).*/\1/p')"
       if [ "$ATT" = "$H" ]; then echo "== $ET ($ID): gia' aggiornata"; continue; fi
