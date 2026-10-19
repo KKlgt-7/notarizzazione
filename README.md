@@ -123,7 +123,7 @@ Dopo ogni upgrade da una versione precedente alla 0.8 un controllore esegue `cer
 Chiunque puo' controllare che il canister esegua esattamente il codice di questo repository:
 
 ```
-git clone <repository> && cd notarizzazione && git checkout v0.9.0
+git clone <repository> && cd notarizzazione && git checkout v0.12.0   # il tag della versione installata sul canister
 mops install
 bash scripts/build_verificabile.sh --rete ic --canister <id-del-canister>
 ```
