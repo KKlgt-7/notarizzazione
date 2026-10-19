@@ -176,56 +176,46 @@ actor Banco {
   };
 
   public type Voci = { nt1 : Nat; evento : Nat; testaLunghezza : Nat; certifiedData : Nat; totale : Nat };
-  public type Misura = { registrazioni : Nat; eventiPrima : Nat; vecchia : Voci; nuova : Voci; errori : Nat };
+  public type Lato = { byte : Voci; istruzioni : Voci };
+  public type Misura = { registrazioni : Nat; eventiPrima : Nat; vecchia : Lato; nuova : Lato; errori : Nat };
 
   func alloc() : Nat { Prim.rts_total_allocation() };
+  func istr() : Nat { Prim.performanceCounter(0).toNat() };
 
-  // Allocazione media per registrazione (byte), voce per voce, sullo stato attuale.
+  // Esegue f e somma in byte[k] i byte allocati e in ist[k] le istruzioni.
+  func conta(byte : [var Nat], ist : [var Nat], k : Nat, f : () -> ()) {
+    let a = alloc();
+    let i = istr();
+    f();
+    let j = istr();
+    let b = alloc();
+    byte[k] += b - a;
+    ist[k] += j - i;
+  };
+
+  // Media per registrazione, voce per voce, sullo stato attuale: byte allocati e istruzioni
+  // (le istruzioni non comprendono la garbage collection, che gira fuori dal messaggio misurato).
   public func misura(quanti : Nat) : async Misura {
     let prima = n;
-    let v = [var 0, 0, 0, 0];
-    let w = [var 0, 0, 0, 0];
+    let vb = [var 0, 0, 0, 0];
+    let vi = [var 0, 0, 0, 0];
+    let nb = [var 0, 0, 0, 0];
+    let ni = [var 0, 0, 0, 0];
     for (_ in Nat64.range(0, quanti.toNat64())) {
       let e = eventoCasuale();
       n += 1;
-      var a = alloc();
-      let hv = Rif.vecchia(e.id, e.ts, e.tipo, e.rif, e.impronta, e.prev);
-      var b = alloc();
-      v[0] += b - a;
-      a := alloc();
-      let hn = nt1.hash(e.id, e.ts, e.tipo, e.rif, e.impronta, e.prev);
-      b := alloc();
-      w[0] += b - a;
+      var hv : Blob = "";
+      var hn : Blob = "";
+      conta(vb, vi, 0, func() { hv := Rif.vecchia(e.id, e.ts, e.tipo, e.rif, e.impronta, e.prev) });
+      conta(nb, ni, 0, func() { hn := nt1.hash(e.id, e.ts, e.tipo, e.rif, e.impronta, e.prev) });
       confronta("NT1 (vecchia/nuova)", hv, hn);
       testa := hv;
-
-      a := alloc();
-      vecchio.put(pathEvento(e.id), hv);
-      b := alloc();
-      v[1] += b - a;
-      a := alloc();
-      vecchio.put(PATH_TESTA, testa);
-      vecchio.put(PATH_LUNGHEZZA, be64(n));
-      b := alloc();
-      v[2] += b - a;
-      a := alloc();
-      vecchio.setCertifiedData();
-      b := alloc();
-      v[3] += b - a;
-
-      a := alloc();
-      nuovo.put(pathEvento(e.id), hv);
-      b := alloc();
-      w[1] += b - a;
-      a := alloc();
-      nuovo.put(PATH_TESTA, testa);
-      nuovo.put(PATH_LUNGHEZZA, be64(n));
-      b := alloc();
-      w[2] += b - a;
-      a := alloc();
-      nuovo.setCertifiedData();
-      b := alloc();
-      w[3] += b - a;
+      conta(vb, vi, 1, func() { vecchio.put(pathEvento(e.id), hv) });
+      conta(vb, vi, 2, func() { vecchio.put(PATH_TESTA, testa); vecchio.put(PATH_LUNGHEZZA, be64(n)) });
+      conta(vb, vi, 3, func() { vecchio.setCertifiedData() });
+      conta(nb, ni, 1, func() { nuovo.put(pathEvento(e.id), hv) });
+      conta(nb, ni, 2, func() { nuovo.put(PATH_TESTA, testa); nuovo.put(PATH_LUNGHEZZA, be64(n)) });
+      conta(nb, ni, 3, func() { nuovo.setCertifiedData() });
       confronta("radice", vecchio.treeHash(), nuovo.treeHash());
     };
     func voci(x : [var Nat]) : Voci {
@@ -233,6 +223,12 @@ actor Banco {
       let totale = (x[0] + x[1] + x[2] + x[3]) / q;
       { nt1 = x[0] / q; evento = x[1] / q; testaLunghezza = x[2] / q; certifiedData = x[3] / q; totale };
     };
-    { registrazioni = quanti; eventiPrima = prima; vecchia = voci(v); nuova = voci(w); errori };
+    {
+      registrazioni = quanti;
+      eventiPrima = prima;
+      vecchia = { byte = voci(vb); istruzioni = voci(vi) };
+      nuova = { byte = voci(nb); istruzioni = voci(ni) };
+      errori;
+    };
   };
 };

@@ -5,7 +5,7 @@ crittografica (commitment) di un documento e la data e l'ora attestate dalla ret
 Il documento non lascia mai il tuo computer: on-chain non viene scritto alcun
 contenuto del documento.
 
-Versione 0.11.1 - prototipo per revisione. NON pronto per uso critico in produzione.
+Versione 0.12.0 - prototipo per revisione. NON pronto per uso critico in produzione.
 
 ## Come funziona
 
@@ -19,6 +19,7 @@ Formula NT1 (documentata per verifiche indipendenti):
 SHA-256( prevHash || utf8("NT1|" id "|" timestamp "|" tipo "|" rif "|" impronta) ),
 tipo R = registrata, V = revocata, rif "-" se assente.
 Il Principal del registrante NON fa parte della catena.
+Implementazione: `src/NT1.mo`.
 
 ## API del canister
 
@@ -40,7 +41,9 @@ Il Principal del registrante NON fa parte della catena.
     python3 scripts/notarizza.py verifica <file>     # ricalcola e verifica sul canister
     python3 scripts/verifica_catena.py               # ricalcola tutta la catena
     node scripts/verifica_certificato.mjs            # verifica la firma della subnet sulla testa
-    ./scripts/test.sh                                # 30 test (chiede la password di cybervault-prod per autorizzare le identita' di test)
+    ./scripts/test.sh                                # 38 controlli (chiede la password di cybervault-prod per autorizzare le identita' di test)
+    bash scripts/test_equivalenza.sh                 # solo locale: radice, witness e NT1 identici alla v0.11.1, allocazione per voce
+    bash scripts/test_impresa.sh                     # impresa.sh aggiorna su canister spariti o non nostri (nessuna rete)
 
 La ricevuta contiene il salt segreto: conservala con il documento e non pubblicarla
 (i file *.ricevuta.json sono esclusi da git). Per rendere l'impronta non piu'
@@ -139,6 +142,10 @@ bash scripts/impresa.sh elenco
 bash scripts/impresa.sh aggiorna [--rete ic]
 bash scripts/impresa.sh chiudi --etichetta <nome-interno> [--rete ic]
 ```
+
+`aggiorna` controlla prima di ogni stop/snapshot/upgrade che il canister esista e che `cybervault-prod` ne sia controller: sulla rete locale (che dopo un riavvio perde i canister e puo' riassegnare gli stessi ID) un'impresa che non passa il controllo viene saltata con un AVVISO; con `--rete ic` e' sempre un errore bloccante.
+
+Lo snapshot di sicurezza che `aggiorna` crea prima di ogni upgrade occupa quanto i dati del canister (nella prova locale della v0.12.0: 192 MiB per 5.000 eventi, che raddoppiano la memoria indicata da `icp canister status`) e su mainnet costa cicli finche' resta. Va cancellato dopo un periodo di verifica: proposta 14 giorni dall'upgrade, se la build e' verificata e `verifica.mjs` da' esito positivo. Comando previsto, non ancora implementato: `impresa.sh pulisci-snapshot [--giorni 14] [--rete ic]`.
 
 Alla chiusura l'impresa riceve l'esportazione verificata (`scripts/esporta.mjs`): la prova resta verificabile offline anche dopo l'eliminazione del canister.
 

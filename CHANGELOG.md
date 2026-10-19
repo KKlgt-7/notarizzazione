@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.12.0
+
+### Cambiato
+- Meno memoria temporanea per registrazione: **da 24,4 KB a 10,2 KB (-58%)** per NT1 + albero certificato (misura con 5.000 eventi nell'albero).
+  - `src/certificazione/` (sempre generato da `scripts/porta_certificazione.py` dal commit 443a340 di ic-certification): un solo Digest SHA-256 riusato per operazione (`putWith`/`deleteWith`, tenuto da `CertTree.Ops`) invece di uno nuovo per ogni hash; nodi prefix confrontati senza record temporanei (`Dyadic.findIn`); funzioni non deprecate di mo:core. Tipi invariati.
+  - `src/NT1.mo`: formula NT1 con Digest riusato e cifre scritte da un buffer fisso; `main.mo` la usa al posto di `calcolaHash`.
+- Radice dell'albero (certified data), path, formato NT1, interfaccia Candid e tipi stabili identici alla 0.11.1. Nessuna migrazione.
+- `impresa.sh aggiorna`: prima di stop/snapshot/upgrade controlla che il canister esista e che `cybervault-prod` ne sia controller. In locale (rete riavviata, ID riassegnati) un'impresa che non passa il controllo viene saltata con un AVVISO; con `--rete ic` e' un errore bloccante. Il principal di `cybervault-prod` si legge da `icp identity list`, senza password. La cartella del registro si puo' cambiare con `CYBERVAULT_REGISTRO`, solo per i test.
+- `carico.mjs`: `--canister` non richiede piu' che esista il canister di progetto.
+
+### Aggiunto
+- `scripts/test_equivalenza.sh` + `test/equivalenza/`: confronto v0.11.1 -> attuale in un canister di prova locale. La versione vecchia e' estratta dal tag v0.11.1, verificato con l'hash del Wasm. Dopo ogni evento confronta radice e 5 witness CBOR (testa+lunghezza, ultimo evento, evento casuale, evento assente, etichette assenti). Copre anche backfill e riscritture; la formula NT1 e' confrontata con la copia della v0.11.1 e con una versione scritta per esteso. Misura byte e istruzioni per voce. Non installa mai su un canister protetto o con controller diversi dalla sola identita' di test.
+- `scripts/test_impresa.sh`: 6 casi di `impresa.sh aggiorna` con un `icp` finto (nessuna rete, nessuna password).
+- `test.sh`: 38 controlli; nuovi "porting riproducibile" (clone temporaneo di ic-certification, verifica del commit esatto, diff con `src/certificazione`), test di `impresa.sh` ed equivalenza.
+
+### Misure
+Banco di equivalenza, stesso albero da 5.000 eventi, media su 200 registrazioni; semi 42 e 20261020 con lo stesso esito:
+
+| voce | byte 0.11.1 | byte 0.12.0 | istruzioni 0.11.1 | istruzioni 0.12.0 |
+|---|---|---|---|---|
+| hash NT1 | 2.103 | 563 | 108.376 | 105.587 |
+| put evento | 13.727 | 5.901 | 697.613 | 670.838 |
+| put testa + lunghezza | 8.536 | 3.768 | 376.171 | 353.498 |
+| setCertifiedData | 0 | 0 | 1.064 | 1.064 |
+| **totale** | **24.366** | **10.233 (-58%)** | **1.183.224** | **1.130.987 (-4,4%)** |
+
+Le istruzioni non comprendono la garbage collection.
+
+Prova di carico locale (`carico.mjs`, 5.000 registrazioni, 50 identita', 16 in parallelo) su un'impresa creata con `impresa.sh crea` e aggiornata con `impresa.sh aggiorna`:
+
+| | 0.11.1 (eventi 0 -> 5.000) | 0.12.0 (eventi 5.000 -> 10.000) |
+|---|---|---|
+| esito | 5.000/5.000 | 5.000/5.000 |
+| cicli per registrazione | circa 15,8 M | circa 16,7 M |
+| registrazioni/s | 12,0 | 12,2 |
+| latenza mediana / 95% | 1.295 / 1.605 ms | 1.292 / 1.504 ms |
+| witness `prova_evento` | 396 B | 434 B (albero piu' grande) |
+| witness `testa_certificata` | 110 B | 110 B |
+
+I cicli delle due prove di carico NON sono confrontabili tra loro. La 0.12.0 ha lavorato su un albero gia' doppio (un livello in piu', heap piu' grande), e la parte ottimizzata vale circa mezzo milione di cicli su circa 16 milioni per registrazione. La riduzione dell'allocazione non e' quindi visibile nei cicli di questa prova.
+
+### Verificato (rete locale)
+- Upgrade 0.11.1 -> 0.12.0 con `impresa.sh aggiorna` su un'impresa con 5.000 eventi:
+  - radice certificata, testa e lunghezza identiche bit per bit prima e dopo;
+  - CATENA OK, CERTIFICATO OK;
+  - prove dei singoli eventi OK sugli eventi vecchi (0, 2500, 4999) e su quelli nuovi (5000, 7500, 9999);
+  - CATENA OK su 10.000 eventi, cioe' formula NT1 della 0.12.0 confermata dal verificatore JS indipendente;
+  - BUILD VERIFICATA.
+- Passo 2c (inserire evento, testa e lunghezza in una sola discesa dell'albero) provato e scartato: con un risparmio richiesto di almeno il 10%, costava invece il 13% in piu'.
+- Ricerca diretta sul Blob della chiave scartata: ogni lettura di un byte (`b.get`) alloca.
+
+### Note
+- Unico avviso di moc: `src/migrations/20261018_120000.mo:44` (M0154, `Blob.fromArray` deprecato). La migrazione e' gia' applicata e non si modifica mai, quindi l'avviso resta.
+- Lo snapshot di sicurezza che `impresa.sh aggiorna` crea prima di ogni upgrade occupa quanto i dati del canister (192 MiB per 5.000 eventi nella prova locale; `icp canister status` riporta la memoria con lo snapshot incluso) e su mainnet costa cicli finche' resta. Proposta: cancellarlo 14 giorni dopo l'upgrade, se la build e' verificata e `verifica.mjs` passa. Comando previsto, non ancora implementato: `impresa.sh pulisci-snapshot [--giorni 14] [--rete ic]`.
+
+### Hash del Wasm (moc 2.0.0, recipe @dfinity/motoko@v5.0.0)
+- `2b40bcd7c6eb07db51855c55615431ef3b071481623866763695415397ba4b15` (due build consecutive identiche; `check-endpoints` OK)
+
 ## 0.11.1
 
 ### Aggiunto
