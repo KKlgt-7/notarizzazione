@@ -2,6 +2,9 @@
 // (https://github.com/nomeata/ic-certification, commit 443a340), licenza Apache-2.0.
 // Modifiche (Cybervault, 2026): import da mo:base a mo:core, Buffer/Stack -> List,
 // SHA-256 incrementale con mo:sha2 0.2.x. Logica e formato del witness invariati.
+// v0.12: un solo Digest riusato per operazione (putWith/deleteWith, CertTree.Ops), nodi prefix
+// confrontati senza record temporanei (Dyadic.findIn), funzioni non deprecate.
+// Stessa radice e stessi witness: verificato con scripts/test_equivalenza.sh.
 // I tipi di questo modulo sono nello stato stabile del canister: NON modificarli.
 // Licenza: vedi LICENSE-ic-certification in questa cartella.
 
@@ -15,7 +18,7 @@
 /// t := MerkleTree.put(t, "Alice", "\00\01");
 /// t := MerkleTree.put(t, "Bob", "\00\02");
 ///
-/// let w = MerkleTree.reveals(t, ["Alice" : Blob, "Malfoy": Blob].vals());
+/// let w = MerkleTree.reveals(t, ["Alice" : Blob, "Malfoy": Blob].values());
 /// ```
 /// will produce
 /// ```
@@ -44,6 +47,8 @@ import Runtime "mo:core/Runtime";
 import Blob "mo:core/Blob";
 import List "mo:core/List";
 import Nat8 "mo:core/Nat8";
+import Nat "mo:core/Nat";
+import Array "mo:core/Array";
 import SHA256 "mo:sha2/Sha256";
 import Dyadic "Dyadic";
 
@@ -102,14 +107,16 @@ module {
   func h(b : Blob) : Hash {
     SHA256.fromBlob(#sha256, b);
   };
-  func h2(b1 : Blob, b2 : Blob) : Hash {
-    let d = SHA256.new(#sha256);
+  type Digest = SHA256.Digest;
+
+  func h2(d : Digest, b1 : Blob, b2 : Blob) : Hash {
+    d.reset();
     d.writeBlob(b1);
     d.writeBlob(b2);
     d.sum();
   };
-  func h3(b1 : Blob, b2 : Blob, b3 : Blob) : Hash {
-    let d = SHA256.new(#sha256);
+  func h3(d : Digest, b1 : Blob, b2 : Blob, b3 : Blob) : Hash {
+    d.reset();
     d.writeBlob(b1);
     d.writeBlob(b2);
     d.writeBlob(b3);
@@ -118,11 +125,11 @@ module {
 
   /// The hashing function for the hash tree
   func hashEmpty() : Hash { h("\11ic-hashtree-empty") };
-  func hashLeaf(v : Blob) : Hash { h2("\10ic-hashtree-leaf", v) };
-  func hashLabeled(l : Key, s : Hash) : Hash {
-    h3("\13ic-hashtree-labeled", l, s);
+  func hashLeaf(d : Digest, v : Blob) : Hash { h2(d, "\10ic-hashtree-leaf", v) };
+  func hashLabeled(d : Digest, l : Key, s : Hash) : Hash {
+    h3(d, "\13ic-hashtree-labeled", l, s);
   };
-  func hashFork(l : Hash, r : Hash) : Hash { h3("\10ic-hashtree-fork", l, r) };
+  func hashFork(d : Digest, l : Hash, r : Hash) : Hash { h3(d, "\10ic-hashtree-fork", l, r) };
 
   // Functions on Tree (the possibly empty tree)
 
@@ -142,7 +149,12 @@ module {
   /// This also deletes all keys at all paths that are a
   /// prefix of the given path!
   public func put(t : Tree, ks : Path, v : Value) : Tree {
-    putIter(t, ks.vals(), v);
+    putWith(SHA256.new(#sha256), t, ks, v);
+  };
+
+  /// Like `put`, reusing the caller's SHA-256 digest (Cybervault v0.12).
+  public func putWith(d : Digest, t : Tree, ks : Path, v : Value) : Tree {
+    putIter(d, t, ks.values(), v);
   };
 
   /// Deleting a key from a tree.
@@ -150,7 +162,12 @@ module {
   /// of whether there is a value at that label, or a whole subtree.
   /// Will also remove enclosing labels if there is no value left.
   public func delete(t : Tree, ks : Path) : Tree {
-    deleteIter(t, ks.vals());
+    deleteWith(SHA256.new(#sha256), t, ks);
+  };
+
+  /// Like `delete`, reusing the caller's SHA-256 digest (Cybervault v0.12).
+  public func deleteWith(d : Digest, t : Tree, ks : Path) : Tree {
+    deleteIter(d, t, ks.values());
   };
 
   /// Looking up a value at a key
@@ -158,7 +175,7 @@ module {
   /// This will return `null` if the key does not exist, or if
   /// there is a subtree (and not a value) at that key.
   public func lookup(t : Tree, ks : Path) : ?Value {
-    switch (lookupIter(t, ks.vals())) {
+    switch (lookupIter(t, ks.values())) {
       case (#leaf(v)) { ?(v.value) };
       case (#subtree(_)) { null };
     };
@@ -169,7 +186,7 @@ module {
   /// for (k in MerkleTree.labelsAt(t, ["some", "path"))) { … }
   /// ```
   public func labelsAt(t : Tree, ks : Path) : Iter.Iter<Key> {
-    switch (lookupIter(t, ks.vals())) {
+    switch (lookupIter(t, ks.values())) {
       case (#leaf(_)) { empty_iter };
       case (#subtree(null)) { empty_iter };
       case (#subtree(?t)) { iterLabels(t) };
@@ -214,24 +231,24 @@ module {
 
   // Smart contructors (memoize the hashes and other data)
 
-  func mkLeaf(v : Value) : Leaf {
-    let leaf_hash = hashLeaf(v);
+  func mkLeaf(d : Digest, v : Value) : Leaf {
+    let leaf_hash = hashLeaf(d, v);
     { value = v; leaf_hash = leaf_hash };
   };
 
-  func mkLabel(k : Key, p : Prefix, s : LabeledTree) : ?T {
-    mkPrefix(k, p, s, null);
+  func mkLabel(d : Digest, k : Key, p : Prefix, s : LabeledTree) : ?T {
+    mkPrefix(d, k, p, s, null);
   };
 
-  func mkPrefix(k : Key, p : Prefix, s : LabeledTree, rest : ?T) : ?T {
+  func mkPrefix(d : Digest, k : Key, p : Prefix, s : LabeledTree, rest : ?T) : ?T {
     // Enforce invariant that labels do not contain empty trees
     switch (s) { case (#subtree(null)) { return rest }; case (_) {} };
 
-    let labeled_hash = hashLabeled(k, labeledTreeHash(s));
+    let labeled_hash = hashLabeled(d, k, labeledTreeHash(s));
 
     let tree_hash = switch (rest) {
       case null { labeled_hash };
-      case (?rest) { hashFork(labeled_hash, hashT(rest)) };
+      case (?rest) { hashFork(d, labeled_hash, hashT(rest)) };
     };
 
     ?(
@@ -246,7 +263,7 @@ module {
     );
   };
 
-  func mkFork(i : Dyadic.Interval, t1 : ?T, t2 : ?T) : ?T {
+  func mkFork(d : Digest, i : Dyadic.Interval, t1 : ?T, t2 : ?T) : ?T {
     switch t1 {
       case null { t2 };
       case (?t1) {
@@ -256,7 +273,7 @@ module {
             ?(
               #fork {
                 interval = i;
-                hash = hashFork(hashT(t1), hashT(t2));
+                hash = hashFork(d, hashT(t1), hashT(t2));
                 left = t1;
                 right = t2;
               }
@@ -269,95 +286,103 @@ module {
 
   // Insertion
 
-  func putIter(t : LabeledTree, ki : Iter.Iter<Key>, v : Value) : LabeledTree {
+  func putIter(d : Digest, t : LabeledTree, ki : Iter.Iter<Key>, v : Value) : LabeledTree {
     switch (ki.next()) {
-      case (null) { #leaf(mkLeaf(v)) };
+      case (null) { #leaf(mkLeaf(d, v)) };
       case (?k) {
-        modifyLabeledTree(t, k, func(s) { putIter(s, ki, v) });
+        modifyLabeledTree(d, t, k, func(s) { putIter(d, s, ki, v) });
       };
     };
   };
 
-  func deleteIter(t : LabeledTree, ki : Iter.Iter<Key>) : LabeledTree {
+  func deleteIter(d : Digest, t : LabeledTree, ki : Iter.Iter<Key>) : LabeledTree {
     switch (ki.next()) {
       case (null) { #subtree(null) };
       case (?k) {
-        modifyLabeledTree(t, k, func(s) { deleteIter(s, ki) });
+        modifyLabeledTree(d, t, k, func(s) { deleteIter(d, s, ki) });
       };
     };
   };
 
   // Modification (in particular insertion)
 
-  func modifyLabeledTree(t : LabeledTree, k : Key, f : LabeledTree -> LabeledTree) : LabeledTree {
+  // Cybervault v0.12: like Dyadic.find(p, intervalT(t)), without allocating a singleton interval.
+  func findT(p : Prefix, t : T) : Dyadic.FindResult {
+    switch t {
+      case (#fork(f)) { Dyadic.find(p, f.interval) };
+      case (#prefix(l)) { Dyadic.findIn(p, l.prefix, l.prefix.size() * 8) };
+    };
+  };
+
+  func modifyLabeledTree(d : Digest, t : LabeledTree, k : Key, f : LabeledTree -> LabeledTree) : LabeledTree {
     // If we are supposed to modify at a label, but encounter a leaf, we throw it away and
     // pretend its an empty tree
     let ot = switch (t) {
       case (#leaf _) { null };
       case (#subtree s) { s };
     };
-    #subtree(modifyOT(ot, k, Blob.toArray(k), f));
+    #subtree(modifyOT(d, ot, k, k.toArray(), f));
   };
 
-  func modifyOT(t : OT, k : Key, p : Prefix, f : LabeledTree -> LabeledTree) : ?T {
+  func modifyOT(d : Digest, t : OT, k : Key, p : Prefix, f : LabeledTree -> LabeledTree) : ?T {
     switch t {
-      case null { mkLabel(k, p, f(#subtree null)) };
-      case (?t) { modifyT(t, k, p, f) };
+      case null { mkLabel(d, k, p, f(#subtree null)) };
+      case (?t) { modifyT(d, t, k, p, f) };
     };
   };
 
-  func modifyT(t : T, k : Key, p : Prefix, f : LabeledTree -> LabeledTree) : ?T {
-    switch (Dyadic.find(p, intervalT(t))) {
+  func modifyT(d : Digest, t : T, k : Key, p : Prefix, f : LabeledTree -> LabeledTree) : ?T {
+    switch (findT(p, t)) {
       case (#before(i)) {
-        mkFork(Dyadic.mk(p, i), mkLabel(k, p, f(#subtree null)), ?t);
+        mkFork(d, Dyadic.mk(p, i), mkLabel(d, k, p, f(#subtree null)), ?t);
       };
       case (#after(i)) {
-        mkFork(Dyadic.mk(p, i), ?t, mkLabel(k, p, f(#subtree null)));
+        mkFork(d, Dyadic.mk(p, i), ?t, mkLabel(d, k, p, f(#subtree null)));
       };
       case (#needle_is_prefix) {
-        mkPrefix(k, p, f(#subtree null), ?t);
+        mkPrefix(d, k, p, f(#subtree null), ?t);
       };
       case (#equal) {
-        modifyHere(t, k, p, f);
+        modifyHere(d, t, k, p, f);
       };
       case (#in_left_half) {
-        modifyLeft(t, k, p, f);
+        modifyLeft(d, t, k, p, f);
       };
       case (#in_right_half) {
-        modifyRight(t, k, p, f);
+        modifyRight(d, t, k, p, f);
       };
     };
   };
 
-  func modifyHere(t : T, k : Key, p : Prefix, f : LabeledTree -> LabeledTree) : ?T {
+  func modifyHere(d : Digest, t : T, k : Key, p : Prefix, f : LabeledTree -> LabeledTree) : ?T {
     switch (t) {
       case (#prefix(l)) {
-        mkPrefix(k, p, f(l.here), l.rest);
+        mkPrefix(d, k, p, f(l.here), l.rest);
       };
       case (#fork(_)) {
-        mkPrefix(k, p, f(#subtree null), ?t);
+        mkPrefix(d, k, p, f(#subtree null), ?t);
       };
     };
   };
 
-  func modifyLeft(t : T, k : Key, p : Prefix, f : LabeledTree -> LabeledTree) : ?T {
+  func modifyLeft(d : Digest, t : T, k : Key, p : Prefix, f : LabeledTree -> LabeledTree) : ?T {
     switch (t) {
       case (#fork(frk)) {
-        mkFork(frk.interval, modifyT(frk.left, k, p, f), ?frk.right);
+        mkFork(d, frk.interval, modifyT(d, frk.left, k, p, f), ?frk.right);
       };
       case (#prefix(l)) {
-        mkPrefix(l.key, l.prefix, l.here, modifyOT(l.rest, k, p, f));
+        mkPrefix(d, l.key, l.prefix, l.here, modifyOT(d, l.rest, k, p, f));
       };
     };
   };
 
-  func modifyRight(t : T, k : Key, p : Prefix, f : LabeledTree -> LabeledTree) : ?T {
+  func modifyRight(d : Digest, t : T, k : Key, p : Prefix, f : LabeledTree -> LabeledTree) : ?T {
     switch (t) {
       case (#fork(frk)) {
-        mkFork(frk.interval, ?frk.left, modifyT(frk.right, k, p, f));
+        mkFork(d, frk.interval, ?frk.left, modifyT(d, frk.right, k, p, f));
       };
       case (#prefix(l)) {
-        mkPrefix(l.key, l.prefix, l.here, modifyOT(l.rest, k, p, f));
+        mkPrefix(d, l.key, l.prefix, l.here, modifyOT(d, l.rest, k, p, f));
       };
     };
   };
@@ -367,7 +392,7 @@ module {
   func lookupIter(t : LabeledTree, ki : Iter.Iter<Key>) : LabeledTree {
     switch (ki.next()) {
       case (null) { t };
-      case (?k) { lookupIter(lookupLabel(t, Blob.toArray(k)), ki) };
+      case (?k) { lookupIter(lookupLabel(t, k.toArray()), ki) };
     };
   };
 
@@ -442,7 +467,7 @@ module {
   ///
   /// If `k` is not in the tree, the witness will prove that fact.
   public func reveal(tree : Tree, path : Path) : Witness {
-    revealIter(tree, path.vals());
+    revealIter(tree, path.values());
   };
 
   func revealIter(tree : LabeledTree, ki : Iter.Iter<Key>) : Witness {
@@ -466,7 +491,7 @@ module {
             switch (s) {
               case null { #empty };
               case (?t) {
-                let (_, w, _) = revealT(t, Blob.toArray(k), ki);
+                let (_, w, _) = revealT(t, k.toArray(), ki);
                 w;
               };
             };
@@ -636,12 +661,16 @@ module {
 
   /// We can reconstruct the root witness from a witness
   public func reconstruct(w : Witness) : Hash {
+    reconstructWith(SHA256.new(#sha256), w);
+  };
+
+  func reconstructWith(d : Digest, w : Witness) : Hash {
     switch (w) {
       case (#pruned(prunedHash)) { prunedHash };
       case (#empty) { hashEmpty() };
-      case (#leaf(v)) { hashLeaf(v) };
-      case (#labeled(k, w)) { hashLabeled(k, reconstruct w) };
-      case (#fork(l, r)) { hashFork(reconstruct(l), reconstruct(r)) };
+      case (#leaf(v)) { hashLeaf(d, v) };
+      case (#labeled(k, w)) { hashLabeled(d, k, reconstructWith(d, w)) };
+      case (#fork(l, r)) { hashFork(d, reconstructWith(d, l), reconstructWith(d, r)) };
     };
   };
 
@@ -658,7 +687,7 @@ module {
       case (#subtree(t)) {
         let b = List.empty<(Key, RawTree)>();
         collectOT(t, b);
-        #subtree(List.toArray(b));
+        #subtree(b.toArray());
       };
     };
   };
@@ -696,10 +725,10 @@ module {
       // Header
       let len = b.size();
       if (len <= 23) {
-        buf.add(2 << 5 + Nat8.fromNat(len));
+        buf.add(2 << 5 + len.toNat8());
       } else if (len <= 0xff) {
         buf.add(0x58 : Nat8);
-        buf.add(Nat8.fromNat(len));
+        buf.add(len.toNat8());
       } else if (len <= 0xffff) {
         buf.add(0x59 : Nat8);
         buf.add(Nat8.fromIntWrap(len / 0x100));
@@ -719,7 +748,7 @@ module {
         Runtime.trap("Blob too long to serialize");
       };
 
-      for (c in Blob.toArray(b).vals()) {
+      for (c in b.values()) {
         buf.add(c);
       };
     };
@@ -753,7 +782,7 @@ module {
 
     go(buf, tree);
 
-    return Blob.fromArray(List.toArray(buf));
+    return buf.toArray().toBlob();
   };
 
 };

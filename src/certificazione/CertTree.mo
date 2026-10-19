@@ -2,6 +2,9 @@
 // (https://github.com/nomeata/ic-certification, commit 443a340), licenza Apache-2.0.
 // Modifiche (Cybervault, 2026): import da mo:base a mo:core, Buffer/Stack -> List,
 // SHA-256 incrementale con mo:sha2 0.2.x. Logica e formato del witness invariati.
+// v0.12: un solo Digest riusato per operazione (putWith/deleteWith, CertTree.Ops), nodi prefix
+// confrontati senza record temporanei (Dyadic.findIn), funzioni non deprecate.
+// Stessa radice e stessi witness: verificato con scripts/test_equivalenza.sh.
 // I tipi di questo modulo sono nello stato stabile del canister: NON modificarli.
 // Licenza: vedi LICENSE-ic-certification in questa cartella.
 
@@ -27,6 +30,7 @@
 import MerkleTree "MerkleTree";
 import Iter "mo:core/Iter";
 import CertifiedData "mo:core/CertifiedData";
+import SHA256 "mo:sha2/Sha256";
 
 module {
 
@@ -43,6 +47,8 @@ module {
   };
 
   public class Ops(ct : Store) {
+    let d = SHA256.new(#sha256);
+
     /// Inserting a value at a given path into the tree.
     ///
     /// An existing value (or subtree) under that path is overridden.
@@ -50,7 +56,7 @@ module {
     /// If there are values at any prefix of the given path,
     /// they will be removed.
     public func put(ks : Path, v : Value) {
-      ct.tree := MerkleTree.put(ct.tree, ks, v);
+      ct.tree := MerkleTree.putWith(d, ct.tree, ks, v);
     };
 
     /// Deleting a path from a tree.
@@ -61,7 +67,7 @@ module {
     /// If there are values at any prefix of the given path,
     /// they will be removed.
     public func delete(ks : Path) {
-      ct.tree := MerkleTree.delete(ct.tree, ks);
+      ct.tree := MerkleTree.deleteWith(d, ct.tree, ks);
     };
 
     /// Looking up a value at a path
