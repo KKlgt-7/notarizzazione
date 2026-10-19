@@ -48,6 +48,8 @@ I cicli delle due prove di carico NON sono confrontabili tra loro. La 0.12.0 ha 
   - prove dei singoli eventi OK sugli eventi vecchi (0, 2500, 4999) e su quelli nuovi (5000, 7500, 9999);
   - CATENA OK su 10.000 eventi, cioe' formula NT1 della 0.12.0 confermata dal verificatore JS indipendente;
   - BUILD VERIFICATA.
+- `scripts/test.sh` sul canister di progetto con la 0.12.0: **38 riusciti, 0 falliti**. Dopo la prova, le identita' di test sono state revocate e risultano non autorizzate.
+- Pulizia dopo le prove: tutte le identita' di carico revocate; l'identita' di prova usata come controller temporaneo dell'impresa locale e' stata rimossa, e resta come unico controller `cybervault-prod`.
 - Passo 2c (inserire evento, testa e lunghezza in una sola discesa dell'albero) provato e scartato: con un risparmio richiesto di almeno il 10%, costava invece il 13% in piu'.
 - Ricerca diretta sul Blob della chiave scartata: ogni lettura di un byte (`b.get`) alloca.
 
