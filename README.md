@@ -5,7 +5,7 @@ crittografica (commitment) di un documento e la data e l'ora attestate dalla ret
 Il documento non lascia mai il tuo computer: on-chain non viene scritto alcun
 contenuto del documento.
 
-Versione 0.11.0 - prototipo per revisione. NON pronto per uso critico in produzione.
+Versione 0.11.1 - prototipo per revisione. NON pronto per uso critico in produzione.
 
 ## Come funziona
 
@@ -136,7 +136,11 @@ Ogni impresa cliente ha il proprio canister, con lo stesso Wasm verificato: dati
 ```
 bash scripts/impresa.sh crea --etichetta <nome-interno> [--rete ic] [--subnet <id>]
 bash scripts/impresa.sh elenco
+bash scripts/impresa.sh aggiorna [--rete ic]
+bash scripts/impresa.sh chiudi --etichetta <nome-interno> [--rete ic]
 ```
+
+Alla chiusura l'impresa riceve l'esportazione verificata (`scripts/esporta.mjs`): la prova resta verificabile offline anche dopo l'eliminazione del canister.
 
 La corrispondenza canister -> impresa resta in un registro privato locale, mai on-chain.
 
