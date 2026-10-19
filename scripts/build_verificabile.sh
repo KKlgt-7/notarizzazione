@@ -6,15 +6,17 @@
 #
 # Uso: bash scripts/build_verificabile.sh [--rete ic] [--canister <id|nome>] [--solo-hash]
 #   --solo-hash   stampa solo l'hash ricostruito (per il CHANGELOG), senza interrogare il canister
+#   --salva FILE  salva anche il Wasm ricostruito (quello esatto dell'hash) in FILE
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-RETE=(); CAN="notarizzazione"; SOLO=0
+RETE=(); CAN="notarizzazione"; SOLO=0; SALVA=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --rete) [ "${2:-}" = "ic" ] && RETE=(-e ic); shift 2 ;;
     --canister) CAN="${2:?manca il valore di --canister}"; shift 2 ;;
     --solo-hash) SOLO=1; shift ;;
+    --salva) SALVA="${2:?manca il file}"; shift 2 ;;
     *) echo "opzione sconosciuta: $1" >&2; exit 2 ;;
   esac
 done
@@ -36,6 +38,7 @@ if ! ic-wasm "$W" check-endpoints --candid src/main.did --hidden src/endpoint_na
 fi
 
 H="$(sha256sum "$W" | cut -d' ' -f1)"
+if [ -n "$SALVA" ]; then cp "$W" "$SALVA"; fi
 if [ "$SOLO" = 1 ]; then echo "$H"; exit 0; fi
 echo "Commit:            $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- src mops.toml icp.yaml || echo ' (con modifiche locali!)')"
 echo "Compilatore:       $("$MOC" --version)"

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.0
+
+### Aggiunto
+- `scripts/impresa.sh`: fabbrica (versione script) di un canister per ogni impresa cliente. `crea` ricompila il Wasm verificato, crea un canister staccato dal progetto con SOLO `cybervault-prod` come controller e freezing threshold di 90 giorni gia' alla nascita, installa esattamente il file verificato e lo annota nel registro privato `~/cybervault-registro/imprese.tsv` (fuori dal repository, mai on-chain). Supporta `--rete ic` e `--subnet` (subnet europea); `icp-cli` 1.7.0 offre anche `--engine` per i cloud engine.
+- `build_verificabile.sh --salva FILE`: salva il Wasm esatto di cui e' stato calcolato l'hash.
+
+### Verificato (rete locale)
+- Due imprese di prova: utente autorizzato solo in A rifiutato in B; catene e radici separate; BUILD VERIFICATA e SALUTE OK per entrambi i canister.
+
+### Note
+- Codice del canister invariato: hash del Wasm uguale alla 0.10.0.
+- Il nome dell'impresa non va on-chain: l'ID del canister e' uno pseudonimo, la corrispondenza resta privata.
+
 ## 0.10.0
 
 ### Cambiato

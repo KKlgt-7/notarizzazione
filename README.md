@@ -5,7 +5,7 @@ crittografica (commitment) di un documento e la data e l'ora attestate dalla ret
 Il documento non lascia mai il tuo computer: on-chain non viene scritto alcun
 contenuto del documento.
 
-Versione 0.10.0 - prototipo per revisione. NON pronto per uso critico in produzione.
+Versione 0.11.0 - prototipo per revisione. NON pronto per uso critico in produzione.
 
 ## Come funziona
 
@@ -128,6 +128,17 @@ bash scripts/build_verificabile.sh --rete ic --canister <id-del-canister>
 Lo script ricompila con le versioni bloccate (moc 2.0.0, mo:core 2.6.2, mo:sha2 0.2.5), applica gli stessi passi della recipe di icp-cli, verifica che gli endpoint esportati corrispondano a `src/main.did` (piu' quelli di sistema elencati in `src/endpoint_nascosti.txt`) e confronta lo SHA-256 con il module hash pubblico del canister. Esito atteso: `BUILD VERIFICATA`. Gli hash di ogni versione sono nel CHANGELOG.
 
 Controllo di salute (solo controller): `python3 scripts/cicli.py [--rete ic]` -> cicli, autonomia, impostazioni di sicurezza. Esito atteso: `SALUTE OK`.
+
+## Un canister per impresa
+
+Ogni impresa cliente ha il proprio canister, con lo stesso Wasm verificato: dati, catena e prove separati; alla chiusura del rapporto il canister si elimina (cancellazione reale). Il cliente non e' mai controller.
+
+```
+bash scripts/impresa.sh crea --etichetta <nome-interno> [--rete ic] [--subnet <id>]
+bash scripts/impresa.sh elenco
+```
+
+La corrispondenza canister -> impresa resta in un registro privato locale, mai on-chain.
 
 ## Licenza
 
