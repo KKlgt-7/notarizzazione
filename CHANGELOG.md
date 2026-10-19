@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.1
+
+### Aggiunto
+- `scripts/esporta.mjs`: esportazione del registro di un canister (catena NT1 completa + certificato della subnet sulla testa con witness) e **verifica offline**, valida anche dopo l'eliminazione del canister. Su mainnet la verifica usa sempre la chiave radice IC integrata nella libreria, mai quella del file.
+- `impresa.sh aggiorna`: upgrade di tutte le imprese della rete, una alla volta, con snapshot prima, controllo dell'hash e della catena dopo; si ferma al primo problema indicando lo snapshot da ripristinare.
+- `impresa.sh chiudi`: esporta e verifica le prove, chiede conferma riscrivendo l'etichetta, poi ferma ed elimina il canister (cancellazione reale) e segna l'impresa come chiusa nel registro privato.
+
+### Verificato (rete locale)
+- Chiusura di un'impresa di prova: esportazione valida prima e dopo l'eliminazione; verifica online fallita dopo l'eliminazione (atteso); cicli residui (1,405 T) restituiti al controller da `icp canister delete`.
+
+### Note
+- Codice del canister invariato: hash del Wasm uguale alla 0.10.0.
+
 ## 0.11.0
 
 ### Aggiunto
