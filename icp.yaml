@@ -3,15 +3,17 @@ canisters:
     recipe:
       type: "@dfinity/motoko@v5.0.0"
 
-  # Interfaccia web di DEMO: SOLO rete locale (vedi demo/README.md). La build si rifiuta
+  # Interfaccia web di DEMO: SOLO rete locale (vedi demo/NOTE.md). demo/build.mjs si rifiuta
   # fuori dall'ambiente local e l'ambiente ic non la include.
+  # I comandi di build vanno scritti senza virgolette, due punti o parentesi: la recipe li
+  # inserisce nello YAML senza quoting.
   - name: demo
     recipe:
       type: "@dfinity/asset-canister@v2.3.0"
       configuration:
+        version: 0.32.0
         dir: demo/dist
         build:
-          - sh -c '[ "$ICP_CLI_ENVIRONMENT" = local ] || { echo "demo: solo rete locale (ambiente $ICP_CLI_ENVIRONMENT rifiutato)" >&2; exit 1; }'
           - npm run demo:build
 
 environments:

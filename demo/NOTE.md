@@ -1,96 +1,112 @@
-# Demo web: note di lavoro (fermato il 2026-10-19)
+# Demo web per i consulenti NIS2 (SOLO rete locale)
 
-Branch `demo-dashboard`, creato da `main` @ 852e3f5 (= origin/main, v0.12.0). Nessun push.
+Branch `demo-dashboard`. Demo reale: impronte SHA-256 vere, registrazioni vere in un registro Cybervault,
+verifica vera della firma della rete (certified data) nel browser. Nessun dato finto.
 
-## ATTENZIONE: icp.yaml su questo branch e' in stato NON valido
+## Avvio da zero
 
-`icp project show` fallisce:
-`recipe '@dfinity/asset-canister@v2.3.0' did not render into a valid build/sync manifest`,
-`build.steps: invalid type: sequence, expected a string`.
-Finche' non e' corretto, i comandi `icp` che caricano il progetto (deploy, build, status per nome)
-su questo branch falliscono. Per notarizzazione e impresa.sh lavorare da `main`.
+Prerequisiti: `icp` 1.7.0, `mops`, `ic-wasm`, Node 22, `npm install` gia' fatto nella radice.
 
-## Piano approvato da Marco
-- Frontend servito da un asset canister locale (recipe `@dfinity/asset-canister`), nessun server Node o proxy.
-  esbuild solo per il bundle. L'agent `@icp-sdk/core` parla direttamente con `notarizzazione`.
-  ID del backend e root key si leggono dal cookie `ic_env` (`safeGetCanisterEnv`, `PUBLIC_CANISTER_ID:notarizzazione`,
-  `IC_ROOT_KEY`); niente `shouldFetchRootKey`.
-- Nessuna modifica al canister Motoko (main.mo, migrazioni, tipi stabili, Candid). Hash di notarizzazione da
-  riverificare alla fine: 2b40bcd7c6eb07db51855c55615431ef3b071481623866763695415397ba4b15.
-  Se sembra servire un cambio al canister: fermarsi e dirlo a Marco.
-- `demo` solo in locale:
-  - blocco nella build se `ICP_CLI_ENVIRONMENT` != local;
-  - se icp.yaml lo permette, ambiente `ic` limitato a `notarizzazione`.
-- Controller dell'asset canister: identita' dedicata `demo-locale` (in chiaro, solo locale, cicli finti da
-  `anonymous`), mai cybervault-prod, mai mainnet: da dichiarare nel README della demo.
-- Per notarizzazione usare SEMPRE `icp deploy notarizzazione` (con il nome), mai `icp deploy` senza nome:
-  da scrivere nel README e nel runbook. La demo si pubblica solo con `icp deploy demo`.
-- CSP in `.ic-assets.json5` (in demo/public, copiato in dist):
-  - `security_policy: "standard"`, `allow_raw_access: false`;
-  - `default-src 'self'`, `script-src 'self'`;
-  - `connect-src` solo verso la rete locale.
+1. Una volta sola, l'identita' della demo (in chiaro, SOLO locale, mai su mainnet):
 
-  Da verificare nel browser: origine esatta della pagina (`*.localhost:8000`) e se la verifica delle firme
-  richiede `wasm-unsafe-eval`.
-- Identita' del browser: Ed25519 generata nella pagina, salvata nel localStorage, chiamata nell'interfaccia
-  "identita' di prova (solo locale)". Marco ne autorizza il principal con cybervault-prod da un altro terminale.
-- Il file non esce mai dal browser: SHA-256 a blocchi con `@noble/hashes` (versione fissa), solo l'impronta va in rete.
-- Testi in italiano, niente "blockchain" ne' "canister". Sul valore legale solo il testo gia' presente nel README.
-- package-lock.json committato, versioni fisse (esbuild, @noble/hashes).
+       icp identity new demo-locale --storage plaintext
 
-### Schermate
-1. Verifica (nessuna autorizzazione necessaria):
-   - documento + ricevuta; impronta = SHA-256(salt || documento), formato NTC1 di notarizza.py;
-   - `verifica_impronta` (id ed entryHash uguali alla ricevuta);
-   - `prova_evento` + `verifyCertification` come `verifica.mjs --evento N --archivio`: hash NT1 ricalcolato,
-     firma, witness `["eventi", be64(id)]`; modalita' archivio, cioe' riporta la data del certificato e non rifiuta
-     per freschezza;
-   - esito: data e ora attestate, stato attiva/revocata.
-2. Registro: totale documenti, stato certificazione, ultimi 10 eventi, pulsante "Verifica completa"
-   (catena NT1 + testa e lunghezza certificate, come verifica.mjs).
-3. Registra:
-   - controlla `sono_autorizzato`, crea il salt (32 byte), calcola l'impronta, chiama `registra_impronta`;
-   - fa scaricare `<file>.ricevuta.json` con i campi di notarizza.py (`canister` = ID);
-   - avviso chiaro: la ricevuta contiene il segreto (salt), va conservata insieme al documento e non condivisa.
+2. Avvio (rete locale, registro demo, interfaccia):
 
-### File previsti
-```
-icp.yaml                     + canister "demo" (+ ambiente ic limitato, se supportato)
-demo/public/index.html, stile.css, .ic-assets.json5
-demo/src/app.js, rete.js, impronta.js, verifica.js
-demo/README.md               avvio, identita' demo-locale, solo locale, "icp deploy notarizzazione" con il nome
-scripts/test_demo.mjs        impronta = notarizza.py; verifica.js = verifica.mjs (senza browser)
-package.json                 script demo:build; esbuild e @noble/hashes a versione fissa
-.gitignore                   demo/dist/
-```
+       bash demo/avvia.sh
 
-### Verifiche finali richieste
-- test_demo.mjs verde;
-- test.sh non peggiorato (38/38);
-- `build_verificabile.sh --solo-hash` = 2b40bcd7...4b15.
+   Lo script controlla prima l'ora di sistema (intestazione `Date` di server HTTPS): con uno scarto oltre
+   120 s si ferma, perche' la rete locale prende l'ora da li' e le evidenze avrebbero la data sbagliata
+   (sotto WSL l'orologio puo' restare indietro dopo una sospensione). Se nessun riferimento risponde, avvisa e
+   prosegue. Poi avvia la rete locale se serve, ricompila il Wasm verificato del registro (stesso hash di
+   `notarizzazione`), crea il registro demo se manca (o se la rete e' stata riavviata), controlla che esegua
+   quel Wasm e pubblica l'interfaccia con `icp deploy demo`. Alla fine stampa l'indirizzo, del tipo
+   `http://<id-demo>.localhost:8000/`.
 
-## Fatti verificati (documentazione ufficiale)
-- Recipe `@dfinity/asset-canister`, ultima release v2.3.0 (30 luglio).
-  Campi: `dir` (obbligatorio), `build` (array, predefinito []), `version` (versione dell'SDK da cui scaricare
-  il Wasm dell'asset canister, es. 0.30.2; predefinita `latest`), `metadata`.
-- Gli script di build ricevono `ICP_CLI_ENVIRONMENT` (local/ic/...). I sync ricevono anche `ICP_CLI_NETWORK`.
-- `icp deploy` inserisce `PUBLIC_CANISTER_ID:<nome>` solo nei canister che vengono deployati.
-  L'asset canister li espone nel cookie `ic_env` insieme a `IC_ROOT_KEY`.
-- `environments` in icp.yaml ha il campo `canisters` (predefinito: tutti). Non e' documentato se l'ambiente
-  implicito `ic` si possa ridefinire.
-- `@icp-sdk/core` 6.1.1 installato ha `agent/canister-env`.
+3. Apri l'indirizzo. In alto c'e' il principal dell'identita' di prova del browser: abilitalo a registrare con
 
-## Da dove ripartire
-1. Correggere la sezione `build` della recipe. Leggere prima il template ufficiale:
-   https://raw.githubusercontent.com/dfinity/icp-cli-recipes/asset-canister-v2.3.0/recipes/asset-canister/recipe.hbs
-   (lettura interrotta), per capire perche' `build.steps` riceve una lista dove si aspetta una stringa.
-   Ipotesi da verificare, non provata: un elemento di `build` reso dal template come stringa YAML annidata
-   (forse per le virgolette del comando `sh -c '...'`).
-2. Aggiungere `version:` fissa dell'asset canister: una release dell'SDK di almeno 2 settimane fa, da prendere
-   dalle release ufficiali (non ancora scelta).
-3. Controllare la configurazione risultante con `icp project show` e `icp environment list`, che leggono soltanto:
-   - che `demo` sia escluso dall'ambiente `ic` (se la ridefinizione di `ic` non e' accettata, togliere
-     `environments` e tenere solo il blocco nella build);
-   - che `git diff main -- icp.yaml` lasci identica la parte di `notarizzazione`.
-4. `icp build demo -e ic` (compila soltanto, non contatta la rete): deve fallire con "demo: solo rete locale".
-5. Poi il codice: demo/src, demo/public, test_demo.mjs, README della demo, runbook.
+       icp canister call <id-registro> autorizza '(principal "<principal>")' -n local --identity demo-locale
+
+   e premi "Ricontrolla". Per verificare non serve alcuna abilitazione.
+   Per non ripeterlo a ogni avvio, scrivi il principal (uno per riga) in `demo/.locale/autorizzati.txt`:
+   `avvia.sh` lo riabilita sul registro, anche quando il registro e' stato ricreato.
+
+4. Test senza browser:
+
+       node scripts/test_demo.mjs --offline       # nessuna rete
+       P=$(node scripts/test_demo.mjs prepara)    # nuova identita' di test in /tmp/cybervault-demo
+       icp canister call "$(cat demo/.locale/registro.txt)" autorizza "(principal \"$P\")" -n local --identity demo-locale
+       node scripts/test_demo.mjs
+
+   Gli stessi controlli sono in fondo a `scripts/test.sh` (che pero' chiede anche la password di cybervault-prod
+   per i controlli del registro di progetto).
+
+Dopo un riavvio del PC la rete locale perde i canister: si rilancia `bash demo/avvia.sh`, che crea un nuovo
+registro demo; il fascicolo e le ricevute vecchie del browser non sono piu' verificabili (altro registro).
+
+## Regole
+
+- Solo rete locale: `demo/build.mjs` si rifiuta se `ICP_CLI_ENVIRONMENT` non e' `local`; l'ambiente `ic`
+  di icp.yaml contiene solo `notarizzazione`; `avvia.sh` e `test_demo.mjs` rifiutano host diversi da localhost.
+- Mai cybervault-prod per la demo. Ogni comando `icp` della demo indica `--identity demo-locale`.
+- `notarizzazione` si pubblica solo con il nome (`icp deploy notarizzazione`), mai `icp deploy` senza nome.
+- Registro demo SEPARATO dal registro di produzione: canister staccato dal progetto, controller solo
+  `demo-locale`, ID in `demo/.locale/registro.txt` (escluso da git). Codice del canister invariato: e' lo stesso
+  Wasm (`2b40bcd7…4b15` per la 0.12.0), ricostruito da `build_verificabile.sh` e confrontato con il module hash.
+- Nel registro va SOLO l'impronta. Nomi e codici dei clienti, aree, misure e nomi dei file restano nel browser
+  (localStorage) e nei file esportati.
+
+## Come funziona
+
+- Impronta NTC1, la stessa di `scripts/notarizza.py`: C = SHA-256(sale di 32 byte || file), calcolata nel browser
+  con Web Crypto. Il file non viene mai inviato. Web Crypto non lavora a blocchi: limite di 50 MB per file.
+- Registrazione: `registra_impronta`. Il browser scarica `<file>.ricevuta.json` (stessi campi di notarizza.py,
+  `canister` = ID del registro demo) e salva l'evidenza nel fascicolo locale. Il sale e' nella ricevuta e nel
+  fascicolo del browser: e' un segreto.
+- Verifica (stessa logica di `verifica.mjs --evento N --archivio`): ricalcolo dell'impronta con il sale,
+  `prova_evento(id)`, hash NT1 ricalcolato, firma della rete verificata con `@dfinity/certificate-verification`
+  (root key dal cookie `ic_env`), witness `["eventi", be64(id)]`, poi `verifica_impronta`. Esiti: "Verifica
+  superata", "Manomesso" (ricevuta coerente con l'evento ma file diverso: impronta registrata e impronta del
+  file a confronto), "Questa ricevuta non appartiene al registro attuale" (all'evento della ricevuta il
+  registro ha un'altra impronta o un altro hash: registro ricreato con lo stesso ID dopo un riavvio della rete
+  locale), "Verifica non superata".
+- Catena: `evento(id-1)` e `evento(id+1)`, collegamenti `prevHash` e hash NT1 ricalcolati.
+- Fascicolo: CSV per l'audit senza sali (una riga per evidenza, verificabile con
+  `node scripts/verifica.mjs --canister <id> --evento N`); JSON di conservazione con ricevute (sali) e prova di
+  ogni evento, riverificabile offline (`verificaFascicolo` in `demo/src/fascicolo.js`).
+- Metodi del canister usati: `registra_impronta`, `sono_autorizzato`, `verifica_impronta`, `prova_evento`,
+  `evento`, `totale_documenti`; `autorizza` / `revoca_autorizzazione` solo da terminale.
+
+File: `demo/src/` (impronta, verifica, rete, identita, fascicolo, app), `demo/public/` (pagina, stile, CSP in
+`.ic-assets.json5`), `demo/build.mjs` (esbuild, font IBM Plex inclusi), `demo/avvia.sh`, `scripts/test_demo.mjs`.
+
+## Verso la rete pubblica (NON fatto)
+
+- Canister di demo separati anche li': un registro demo e un asset canister dedicati, mai il registro di
+  produzione, con un controller dedicato alla demo (non cybervault-prod).
+- Accesso: Internet Identity al posto della chiave di prova del browser (`demo/src/identita.js` e' l'unico modulo
+  da sostituire) + elenco di principal ammessi con `autorizza`, gestito dal controller.
+- Limiti gia' nel canister: 100 nuove registrazioni ogni 24 ore per principal, 1000 per principal, 50000 in
+  totale. Non esistono un tetto giornaliero globale ne' limiti configurabili: richiederebbero una modifica di
+  `src/main.mo` (da decidere a parte).
+- Da cambiare per la rete pubblica: root key integrata nella libreria (non dal file nel fascicolo JSON),
+  `connect-src` della CSP, blocco "solo locale" della build, `version` e controllo dell'hash dell'asset canister.
+
+## Stima dei costi (da rimisurare sulla subnet scelta)
+
+- Registrazione: circa 16,7 M cicli ciascuna, dalla prova di carico locale della 0.12.0 (CHANGELOG), quindi
+  circa 16,7 G cicli = 0,017 T cicli per 1000 registrazioni. Le verifiche sono query: oggi non costano cicli.
+- A parte: creazione dei due canister, riserva per la freezing threshold, memoria. La memoria del registro e'
+  dominata dall'heap: la prova della 0.12.0 riporta 192 MiB per 5.000 eventi, snapshot incluso, cioe' al massimo
+  circa 19 KiB per evento (valore da rimisurare senza snapshot).
+- Il costo per istruzione e per byte cresce con il numero di nodi della subnet: la stima va rifatta sulla
+  subnet europea prima di pubblicare. 1 T cicli = 1 XDR.
+
+## Note tecniche
+
+- icp.yaml: la recipe `@dfinity/asset-canister@v2.3.0` inserisce i comandi di `build` nello YAML senza
+  virgolette (`- {{ this }}`): comandi con `: `, `{`, virgolette o `>` rompono il manifest
+  (`build.steps: invalid type`). Per questo in `build` c'e' solo `npm run demo:build` e il blocco "solo locale"
+  sta in `demo/build.mjs`.
+- Asset canister: `version: 0.32.0` (release SDK del 22 aprile 2026). La recipe non passa uno sha256 per il Wasm
+  scaricato (`sha256: null` in `icp project show`).

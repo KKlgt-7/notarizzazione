@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cybervault Demo</title>
+  <meta name="description" content="Demo del registro delle evidenze verificabile per i consulenti NIS2 (rete locale di prova).">
+  <link rel="stylesheet" href="stile.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="salta" href="#contenuto">Vai al contenuto</a>
+  <header class="testata">
+    <div class="testata-riga">
+      <p class="marchio">Cybervault <span class="etichetta-demo">Demo</span></p>
+      <p class="sottotitolo">Registro delle evidenze per le misure di sicurezza di base</p>
+    </div>
+    <p class="avviso-demo">Rete locale di prova: i dati di questa demo sono separati dal registro di produzione.</p>
+    <div id="identita" class="identita" aria-live="polite">Collegamento al registro in corso…</div>
+    <nav aria-label="Sezioni">
+      <ul class="schede">
+        <li><button type="button" data-sezione="clienti" aria-current="page">Clienti</button></li>
+        <li><button type="button" data-sezione="misure">Misure</button></li>
+        <li><button type="button" data-sezione="verifica">Verifica</button></li>
+        <li><button type="button" data-sezione="fascicolo">Fascicolo</button></li>
+      </ul>
+    </nav>
+  </header>
+  <main id="contenuto" tabindex="-1">
+    <section id="sezione-clienti" class="sezione" aria-labelledby="titolo-clienti"></section>
+    <section id="sezione-misure" class="sezione" aria-labelledby="titolo-misure" hidden></section>
+    <section id="sezione-verifica" class="sezione" aria-labelledby="titolo-verifica" hidden></section>
+    <section id="sezione-fascicolo" class="sezione" aria-labelledby="titolo-fascicolo" hidden></section>
+  </main>
+  <footer class="piede">
+    <p>Il file non lascia mai il browser: nel registro va soltanto la sua impronta SHA-256 salata. La registrazione è un'evidenza registrata e verificabile, non un servizio fiduciario qualificato.</p>
+  </footer>
+</body>
+</html>

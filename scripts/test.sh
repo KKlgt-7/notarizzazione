@@ -92,6 +92,20 @@ check "porting riproducibile (ic-certification 443a340)" "PORTING RIPRODUCIBILE"
 check "impresa.sh aggiorna: canister sparito (locale avviso, mainnet errore)" "Fallite: 0" "$(bash "$(dirname "$0")/test_impresa.sh" 2>&1)"
 check "equivalenza v0.11.1 -> attuale (radice, witness, NT1)" "EQUIVALENZA OK" "$(bash "$(dirname "$0")/test_equivalenza.sh" --eventi 1000 --nt1 1000 --misura 50 2>&1)"
 
+# Demo web: registro demo separato (demo/avvia.sh), identita' demo-locale, mai cybervault-prod.
+REG_DEMO="$(cat "$(dirname "$0")/../demo/.locale/registro.txt" 2>/dev/null || echo manca-registro-demo)"
+P_DEMO="$(node "$(dirname "$0")/test_demo.mjs" prepara 2>&1)"
+check "demo: demo-locale autorizza l'identita' di test" "variant { ok }" "$(icp canister call "$REG_DEMO" autorizza "(principal \"$P_DEMO\")" -n local --identity demo-locale 2>&1)"
+DEMO_OUT="$(node "$(dirname "$0")/test_demo.mjs" 2>&1)"
+for v in "impronta NTC1 uguale a notarizza.py" "formula NT1 uguale al verificatore" "CSV del fascicolo senza sali" \
+  "build della demo rifiutata fuori dalla rete locale" "registrazione nel registro demo" \
+  "verifica superata (firma della rete + witness)" "file modificato di un byte: manomesso" \
+  "catena collegata a precedente e successivo" "fascicolo JSON riverificato offline" \
+  "ricevuta della demo valida per notarizza.py" "registro demo esegue il Wasm verificato"; do
+  check "demo: $v" "OK    $v" "$DEMO_OUT"
+done
+check "demo: revoca l'identita' di test" "variant { ok }" "$(icp canister call "$REG_DEMO" revoca_autorizzazione "(principal \"$P_DEMO\")" -n local --identity demo-locale 2>&1)"
+
 echo
 echo "Riuscite: $PASS  Fallite: $FAIL"
 [ "$FAIL" -eq 0 ]

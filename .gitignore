@@ -11,3 +11,5 @@ dfx-log.txt
 *.prova/
 __pycache__/
 .equivalenza/
+demo/dist/
+demo/.locale/

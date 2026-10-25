@@ -1,0 +1,13 @@
+// Intestazioni dell'asset canister della demo (SOLO rete locale).
+// connect-src 'self': le chiamate al registro passano dal gateway locale sulla stessa origine.
+[
+  {
+    match: "**/*",
+    security_policy: "hardened",
+    headers: {
+      "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    },
+    allow_raw_access: false,
+  },
+]

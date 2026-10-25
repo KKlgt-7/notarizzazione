@@ -4,7 +4,8 @@
   "description": "Minimal Motoko canister for the Internet Computer that registers the SHA-256 hash of a document and returns a timestamp and the caller's Principal. Only the hash is stored on-chain, never the document.",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "demo:build": "node demo/build.mjs"
   },
   "repository": {
     "type": "git",
@@ -20,5 +21,10 @@
   "dependencies": {
     "@dfinity/certificate-verification": "^4.0.0",
     "@icp-sdk/core": "^6.1.1"
+  },
+  "devDependencies": {
+    "@fontsource/ibm-plex-mono": "5.3.0",
+    "@fontsource/ibm-plex-sans": "5.3.0",
+    "esbuild": "0.28.2"
   }
 }
