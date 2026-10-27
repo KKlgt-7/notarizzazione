@@ -3,7 +3,10 @@
 @font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-display: swap; src: url("fonti/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-display: swap; src: url("fonti/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
 
+/* Tema chiaro; il tema scuro segue il sistema, salvo scelta esplicita (data-theme su <html>, vedi tema.js).
+   Contrasti >= 4,5:1 controllati da scripts/test_demo.mjs. */
 :root {
+  color-scheme: light;
   --fondo: #F4F3EE;
   --superficie: #FFFFFF;
   --testo: #16222C;
@@ -11,12 +14,52 @@
   --bordo: #D6D3C8;
   --verificato: #1F6F64;
   --verificato-fondo: #E4F0EC;
-  --allarme: #B45309;
+  --su-verificato: #FFFFFF;
+  --allarme: #A94E08;
   --allarme-fondo: #FBEEDD;
+  --campo-fondo: #FFFFFF;
+  --campo-bordo: #8C8A80;
+  --salta-testo: #FFFFFF;
   --fuoco: #1F6F64;
   --raggio: 6px;
   --sans: "IBM Plex Sans", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --fondo: #0F171C;
+    --superficie: #172229;
+    --testo: #E8ECEA;
+    --testo-tenue: #A8B3B8;
+    --bordo: #2E3E47;
+    --verificato: #5EC4B2;
+    --verificato-fondo: #123430;
+    --su-verificato: #0B1A18;
+    --allarme: #F2A65A;
+    --allarme-fondo: #3A2614;
+    --campo-fondo: #0F171C;
+    --campo-bordo: #7A8A92;
+    --salta-testo: #0F171C;
+    --fuoco: #5EC4B2;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --fondo: #0F171C;
+  --superficie: #172229;
+  --testo: #E8ECEA;
+  --testo-tenue: #A8B3B8;
+  --bordo: #2E3E47;
+  --verificato: #5EC4B2;
+  --verificato-fondo: #123430;
+  --su-verificato: #0B1A18;
+  --allarme: #F2A65A;
+  --allarme-fondo: #3A2614;
+  --campo-fondo: #0F171C;
+  --campo-bordo: #7A8A92;
+  --salta-testo: #0F171C;
+  --fuoco: #5EC4B2;
 }
 
 * { box-sizing: border-box; }
@@ -33,7 +76,7 @@ a { color: var(--verificato); }
 code, .mono { font-family: var(--mono); font-size: .9em; overflow-wrap: anywhere; }
 
 :focus-visible { outline: 3px solid var(--fuoco); outline-offset: 2px; }
-.salta { position: absolute; left: -999px; top: 0; background: var(--testo); color: #fff; padding: .5rem 1rem; z-index: 10; }
+.salta { position: absolute; left: -999px; top: 0; background: var(--testo); color: var(--salta-testo); padding: .5rem 1rem; z-index: 10; }
 .salta:focus { left: 1rem; }
 
 .testata, main, .piede { max-width: 72rem; margin: 0 auto; padding: 0 16px; }
@@ -68,18 +111,21 @@ form .campo { margin: .75rem 0; }
 label, legend { display: block; font-weight: 600; margin-bottom: .25rem; }
 fieldset { border: 0; padding: 0; margin: .75rem 0; }
 fieldset label { display: inline-flex; align-items: center; gap: .4rem; font-weight: 400; margin-right: 1.25rem; min-height: 44px; }
-input[type="text"], select {
+input[type="text"], input[type="date"], select {
   font: inherit; color: inherit; width: 100%; max-width: 32rem; padding: .55rem .6rem;
-  border: 1px solid #8C8A80; border-radius: var(--raggio); background: #fff; min-height: 44px;
+  border: 1px solid var(--campo-bordo); border-radius: var(--raggio); background: var(--campo-fondo); min-height: 44px;
 }
+input[type="date"] { max-width: 14rem; }
 input[type="file"] { font: inherit; max-width: 100%; }
 .aiuto { font-size: .875rem; color: var(--testo-tenue); }
 
 button.primario, button.secondario {
   font: 600 1rem var(--sans); border-radius: var(--raggio); padding: .6rem 1.1rem; cursor: pointer; min-height: 44px;
 }
-button.primario { background: var(--verificato); color: #fff; border: 1px solid var(--verificato); }
-button.secondario { background: #fff; color: var(--testo); border: 1px solid #8C8A80; }
+button.primario { background: var(--verificato); color: var(--su-verificato); border: 1px solid var(--verificato); }
+button.secondario { background: var(--campo-fondo); color: var(--testo); border: 1px solid var(--campo-bordo); }
+button.pericolo { background: var(--allarme-fondo); color: var(--allarme); border: 1px solid var(--allarme); }
+.testata-riga .tema { margin-left: auto; align-self: center; }
 button:disabled { opacity: .55; cursor: not-allowed; }
 .azioni { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
 
@@ -119,7 +165,13 @@ dl.dati dd { margin: 0; min-width: 0; }
 .legame.ok { color: var(--verificato); }
 .legame.ko { color: var(--allarme); }
 
+.sotto { display: block; font-size: .85rem; color: var(--testo-tenue); }
+.cronologia summary { cursor: pointer; font-size: .875rem; color: var(--verificato); min-height: 24px; }
+.cronologia ol { margin: .3rem 0 0; padding-left: 1.2rem; font-size: .875rem; }
+
 .piede { font-size: .85rem; color: var(--testo-tenue); border-top: 1px solid var(--bordo); padding-top: 1rem; padding-bottom: 2rem; }
+.azzera { margin-top: 1rem; }
+.azzera .conferma { margin-top: .5rem; padding: .75rem 1rem; border: 1px solid var(--allarme); border-radius: var(--raggio); background: var(--allarme-fondo); color: var(--testo); }
 
 @media (max-width: 640px) {
   .catena { grid-template-columns: 1fr; }

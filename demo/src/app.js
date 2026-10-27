@@ -13,7 +13,7 @@ const REGISTRO_ID = __REGISTRO_ID__; // inserito da demo/build.mjs
 
 const memoria = (() => {
   try { const m = window.localStorage; m.getItem("prova"); return m; } catch { return null; }
-})() ?? { getItem: () => null, setItem: () => { throw new Error("memoria non disponibile"); } };
+})() ?? { getItem: () => null, setItem: () => { throw new Error("memoria non disponibile"); }, removeItem: () => {} };
 
 const ui = {
   stato: F.carica(memoria),
@@ -26,7 +26,7 @@ const ui = {
   errore: null,
   registrazione: null, // esito dell'ultima registrazione
   verifica: null,      // esito dell'ultima verifica
-  bozza: null,         // scelta in Misure non ancora registrata: { cliente, misura, file }
+  bozza: null,         // scelta in Misure non ancora registrata: { cliente, misura, file, tipo, data }
 };
 ui.cliente = ui.stato.clienti[0]?.codice ?? null;
 
@@ -53,6 +53,10 @@ const impronta = (h, completa = false) => el("span", { class: "mono", title: h, 
 const clienteAttivo = () => ui.stato.clienti.find((c) => c.codice === ui.cliente) ?? null;
 const etichettaCliente = (c) => `${c.codice} · ${c.nome} · ${F.TIPI_SOGGETTO[c.tipo]}`;
 const dati = (coppie) => el("dl", { class: "dati" }, coppie.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", {}, v)]));
+const formatoGiorno = new Intl.DateTimeFormat("it-IT", { dateStyle: "long", timeZone: "UTC" });
+const giorno = (s) => formatoGiorno.format(new Date(`${s}T00:00:00Z`)); // AAAA-MM-GG, data senza ora
+const oggi = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const tipoTesto = (e) => F.nomeTipoDocumento(e.tipoDocumento) + (e.approvatoIl ? `, approvato il ${giorno(e.approvatoIl)}` : "");
 
 function scarica(nome, testo, tipo) {
   const url = URL.createObjectURL(new Blob([testo], { type: tipo }));
@@ -84,6 +88,57 @@ function messaggioErrore(err) {
   if (m.includes("Limite giornaliero")) return "Limite giornaliero di registrazioni raggiunto per questa identità: riprova domani.";
   if (/fetch|network|Failed to/i.test(m)) return "Registro non raggiungibile: controlla che la rete locale sia attiva.";
   return m;
+}
+
+// ---------- tema chiaro/scuro ----------
+// Senza scelta salvata si segue il sistema; tema.js applica la scelta prima del disegno.
+const CHIAVE_TEMA = "cybervault-demo:tema";
+const scuroDiSistema = window.matchMedia?.("(prefers-color-scheme: dark)");
+const temaAttivo = () => document.documentElement.dataset.theme ?? (scuroDiSistema?.matches ? "dark" : "light");
+function disegnaTema() {
+  const b = $("#tema");
+  const scuro = temaAttivo() === "dark";
+  b.textContent = scuro ? "Tema chiaro" : "Tema scuro";
+  b.setAttribute("aria-label", scuro ? "Passa al tema chiaro" : "Passa al tema scuro");
+}
+function preparaTema() {
+  $("#tema").addEventListener("click", () => {
+    const nuovo = temaAttivo() === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = nuovo;
+    try { memoria.setItem(CHIAVE_TEMA, nuovo); } catch { /* resta per questa pagina */ }
+    disegnaTema();
+  });
+  scuroDiSistema?.addEventListener?.("change", disegnaTema);
+  disegnaTema();
+}
+
+// ---------- azzera demo ----------
+function disegnaAzzera(aperta = false) {
+  const box = $("#azzera");
+  if (!aperta) {
+    box.replaceChildren(el("button", {
+      type: "button", class: "secondario", text: "Azzera demo…",
+      onclick: () => { disegnaAzzera(true); box.querySelector("button.pericolo").focus(); },
+    }));
+    return;
+  }
+  const chiudi = () => { disegnaAzzera(false); box.querySelector("button").focus(); };
+  box.replaceChildren(el("div", { class: "conferma", role: "group", "aria-labelledby": "titolo-azzera" },
+    el("p", { id: "titolo-azzera" }, el("strong", { text: "Azzerare la demo in questo browser?" })),
+    el("p", { text: "Le registrazioni già fatte restano nel registro: si azzera solo il fascicolo di questo browser." }),
+    el("p", { text: "Si cancellano clienti, evidenze e ricevute salvate qui. Le ricevute già scaricate restano nei tuoi file; l'identità di prova resta la stessa e resta abilitata." }),
+    el("div", { class: "azioni" },
+      el("button", {
+        type: "button", class: "pericolo", text: "Sì, azzera la demo",
+        onclick: () => {
+          F.azzera(memoria);
+          Object.assign(ui, { stato: F.statoVuoto(), cliente: null, registrazione: null, verifica: null, bozza: null });
+          disegnaAzzera(false);
+          mostra("clienti");
+          $("#avviso-clienti").textContent = "Demo azzerata: il fascicolo di questo browser è vuoto.";
+        },
+      }),
+      el("button", { type: "button", class: "secondario", text: "Annulla", onclick: chiudi }))));
 }
 
 // ---------- navigazione ----------
@@ -213,40 +268,76 @@ function disegnaMisure() {
   const scelta = el("select", { id: "misura", required: true },
     r.map((a) => el("optgroup", { label: a.nome }, a.misure.map((m, i) => el("option", { value: `${a.codice}|${i}`, text: m.misura })))));
   const file = el("input", { type: "file", id: "file-evidenza", required: true });
+  const radioTipo = (valore) => el("label", {},
+    el("input", { type: "radio", name: "tipo-documento", value: valore, required: true }), F.TIPI_DOCUMENTO[valore]);
+  const tipi = el("fieldset", {}, el("legend", { text: "Tipo di documento" }), radioTipo("strategico"), radioTipo("tecnico"),
+    el("p", { class: "aiuto", text: "Riferimento: FAQ ACN ODA.8–ODA.12." }));
+  const dataApprovazione = el("input", { type: "date", id: "data-approvazione", max: oggi() });
+  const campoData = el("div", { class: "campo", hidden: true },
+    el("label", { for: "data-approvazione", text: "Data di approvazione" }), dataApprovazione,
+    el("p", { class: "aiuto", text: "Resta solo in questo browser e nella ricevuta: nel registro va solo l'impronta." }));
+  const tipoScelto = () => tipi.querySelector("input[name=tipo-documento]:checked")?.value ?? null;
+  const mostraData = () => { const s = tipoScelto() === "strategico"; campoData.hidden = !s; dataApprovazione.required = s; };
   // La scelta non registrata resta anche cambiando scheda (il campo file si ricrea a ogni disegno).
   const bozza = ui.bozza?.cliente === c.codice ? ui.bozza : null;
-  const ricorda = () => { ui.bozza = { cliente: c.codice, misura: scelta.value, file: file.files[0] ?? null }; };
+  const ricorda = (campi) => {
+    ui.bozza = { ...(ui.bozza?.cliente === c.codice ? ui.bozza : { cliente: c.codice, misura: scelta.value, file: null }), ...campi };
+  };
   const notaBozza = el("p", { class: "aiuto", "aria-live": "polite" });
+  const notaVersione = el("p", { class: "aiuto", "aria-live": "polite" });
+  const misuraScelta = () => {
+    const [area, i] = scelta.value.split("|");
+    return { area, misura: F.AREE.find((a) => a.codice === area).misure[Number(i)] };
+  };
+  const fileScelto = () => file.files[0] ?? (ui.bozza?.cliente === c.codice ? ui.bozza.file : null) ?? null;
+  const aggiornaVersione = () => {
+    const f = fileScelto();
+    if (!f) { notaVersione.textContent = ""; return; }
+    const n = F.prossimaVersione(ui.stato, { cliente: c.codice, ...misuraScelta(), documento: f.name });
+    notaVersione.textContent = n === 1
+      ? `Prima versione di «${f.name}» per questa misura (v1).`
+      : `Sarà registrata come v${n} di «${f.name}» per questa misura.`;
+  };
   if (bozza) {
     scelta.value = bozza.misura;
     if (bozza.file) {
       try { const dt = new DataTransfer(); dt.items.add(bozza.file); file.files = dt.files; } catch { /* browser senza DataTransfer */ }
       if (!file.files.length) { file.required = false; notaBozza.textContent = `File scelto: ${bozza.file.name}`; }
     }
+    if (bozza.tipo) { const r = tipi.querySelector(`input[value=${bozza.tipo}]`); if (r) r.checked = true; }
+    if (bozza.data) dataApprovazione.value = bozza.data;
+    mostraData();
   }
-  scelta.addEventListener("change", () => { ui.bozza = { ...(ui.bozza?.cliente === c.codice ? ui.bozza : { cliente: c.codice, file: null }), misura: scelta.value }; });
-  file.addEventListener("change", () => { notaBozza.textContent = ""; file.required = true; ricorda(); });
+  aggiornaVersione();
+  scelta.addEventListener("change", () => { ricorda({ misura: scelta.value }); aggiornaVersione(); });
+  file.addEventListener("change", () => { notaBozza.textContent = ""; file.required = true; ricorda({ file: file.files[0] ?? null }); aggiornaVersione(); });
+  tipi.addEventListener("change", () => { mostraData(); ricorda({ tipo: tipoScelto() }); });
+  dataApprovazione.addEventListener("change", () => ricorda({ data: dataApprovazione.value }));
   const esito = el("div", { id: "esito-registrazione", "aria-live": "polite" });
   const invia = el("button", { type: "submit", class: "primario", disabled: !ui.autorizzato || !ui.registro, text: "Registra evidenza" });
   const form = el("form", {
     class: "scheda",
     onsubmit: async (ev) => {
       ev.preventDefault();
-      const [area, i] = scelta.value.split("|");
-      const misura = F.AREE.find((a) => a.codice === area).misure[Number(i)];
-      await registraEvidenza({ area, misura, file: file.files[0] ?? bozza?.file, esito, invia });
+      await registraEvidenza({
+        ...misuraScelta(), file: fileScelto(), tipoDocumento: tipoScelto(),
+        approvatoIl: tipoScelto() === "strategico" ? dataApprovazione.value : undefined, esito, invia,
+      });
     },
   },
   el("h3", { text: "Registra un'evidenza" }),
   el("div", { class: "campo" }, el("label", { for: "misura", text: "Misura" }), scelta),
+  tipi,
+  campoData,
   el("div", { class: "campo" },
-    el("label", { for: "file-evidenza", text: "Documento di evidenza" }), file, notaBozza,
-    el("p", { class: "aiuto", text: `Il file non viene caricato: il browser ne calcola l'impronta SHA-256 con un sale casuale e invia solo quella. Massimo ${MAX_BYTE / 1024 / 1024} MB.` })),
+    el("label", { for: "file-evidenza", text: "Documento di evidenza" }), file, notaBozza, notaVersione,
+    el("p", { class: "aiuto", text: `Il file non viene caricato: il browser ne calcola l'impronta SHA-256 con un sale casuale e invia solo quella. Massimo ${MAX_BYTE / 1024 / 1024} MB. Se registri di nuovo lo stesso nome di file per la stessa misura, diventa una nuova versione.` })),
   invia,
   ui.autorizzato ? "" : el("p", { class: "aiuto", text: "Per registrare serve un'identità abilitata (vedi in alto)." }),
   esito);
   if (ui.registrazione?.cliente === c.codice) esito.append(ui.registrazione.nodo);
 
+  const v = F.versioni(ui.stato);
   const aree = r.map((a) => el("section", { class: "area scheda", "aria-labelledby": `area-${a.codice}` },
     el("div", { class: "area-testa" },
       el("h3", { id: `area-${a.codice}`, text: a.nome }),
@@ -255,7 +346,7 @@ function disegnaMisure() {
       el("span", {}, m.misura),
       el("span", {},
         m.evidenze.length
-          ? el("span", { class: "stato ok", text: `Evidenza registrata · evento ${m.evidenze.at(-1).ricevuta.id}` })
+          ? el("span", { class: "stato ok", text: `Evidenza registrata · v${v.get(m.evidenze.at(-1))} · evento ${m.evidenze.at(-1).ricevuta.id}` })
           : el("span", { class: "stato manca", text: "Manca" }),
         " ",
         el("button", {
@@ -274,19 +365,24 @@ function disegnaMisure() {
   );
 }
 
-async function registraEvidenza({ area, misura, file, esito, invia }) {
+async function registraEvidenza({ area, misura, file, tipoDocumento, approvatoIl, esito, invia }) {
   const c = clienteAttivo();
   if (!file) return;
   invia.disabled = true;
   esito.replaceChildren(el("p", { text: "Calcolo dell'impronta nel browser…" }));
   try {
+    const tipo = F.controllaTipo(tipoDocumento, approvatoIl); // prima di registrare, non dopo
     if (file.size > MAX_BYTE) throw new Error(`file troppo grande per la demo (massimo ${MAX_BYTE / 1024 / 1024} MB)`);
     const sale = nuovoSale();
     const h = await improntaNTC1(sale, new Uint8Array(await file.arrayBuffer()));
     esito.replaceChildren(el("p", { text: "Registrazione dell'impronta nel registro…" }));
     const reg = await ui.registro.registra(h);
-    const ricevuta = ricevutaNTC1({ documento: file.name, sale, impronta: h, registrazione: reg, canister: REGISTRO_ID });
-    F.aggiungiEvidenza(ui.stato, { cliente: c.codice, area, misura, ricevuta });
+    const versione = F.prossimaVersione(ui.stato, { cliente: c.codice, area, misura, documento: file.name });
+    const ricevuta = ricevutaNTC1({
+      documento: file.name, sale, impronta: h, registrazione: reg, canister: REGISTRO_ID,
+      tipoDocumento: tipo.tipoDocumento, approvatoIl: tipo.approvatoIl, versioneDocumento: versione,
+    });
+    const evidenza = F.aggiungiEvidenza(ui.stato, { cliente: c.codice, area, misura, ricevuta, ...tipo });
     const salvato = F.salva(memoria, ui.stato);
     scarica(`${file.name}.ricevuta.json`, jsonConInteri(ricevuta), "application/json");
     const nodo = el("div", { class: "esito ok", role: "status" },
@@ -294,6 +390,8 @@ async function registraEvidenza({ area, misura, file, esito, invia }) {
       dati([
         ["Misura", `${F.nomeArea(area)} · ${misura}`],
         ["Documento", file.name],
+        ["Tipo", tipoTesto(evidenza)],
+        ["Versione", `v${versione}`],
         ["Numero di evento", String(reg.id)],
         ["Data", data(daNs(reg.timestamp))],
         ["Impronta", impronta(h, true)],
@@ -315,13 +413,14 @@ async function registraEvidenza({ area, misura, file, esito, invia }) {
 function disegnaVerifica() {
   const s = $("#sezione-verifica");
   const tutte = ui.stato.evidenze;
+  const v = F.versioni(ui.stato);
   const scelta = el("select", { id: "evidenza", required: true },
     el("option", { value: "", text: tutte.length ? "Scegli un'evidenza del fascicolo" : "Nessuna evidenza nel fascicolo di questo browser" }),
     ui.stato.clienti.map((c) => {
       const ev = F.evidenzeDi(ui.stato, c.codice);
       return ev.length ? el("optgroup", { label: `${c.codice} · ${c.nome}` }, ev.map((e) => el("option", {
         value: String(ui.stato.evidenze.indexOf(e)),
-        text: `${F.nomeArea(e.area)} · ${e.misura} · ${e.documento} (evento ${e.ricevuta.id})`,
+        text: `${F.nomeArea(e.area)} · ${e.misura} · ${e.documento} v${v.get(e)} (evento ${e.ricevuta.id})`,
       }))) : null;
     }),
     el("option", { value: "ricevuta", text: "Uso una ricevuta (.json)" }));
@@ -477,17 +576,29 @@ function disegnaFascicolo() {
     },
   });
 
+  // Una riga per documento con l'ultima versione; la cronologia elenca tutte le versioni.
+  const v = F.versioni(ui.stato);
+  const cronologia = (versioni) => versioni.length < 2 ? "" : el("details", { class: "cronologia" },
+    el("summary", { text: `Cronologia (${versioni.length} versioni)` }),
+    el("ol", {}, versioni.map((e) => el("li", { value: String(v.get(e)) },
+      `v${v.get(e)} · ${formatoData.format(daNs(e.ricevuta.timestamp_ns))} · evento ${e.ricevuta.id}`))));
   const aree = r.map((a) => el("section", { class: "area", "aria-labelledby": `fasc-${a.codice}` },
     el("div", { class: "area-testa" },
       el("h3", { id: `fasc-${a.codice}`, text: a.nome }),
       a.mancanti ? el("span", { class: "stato manca", text: `${a.mancanti} gap da colmare` }) : el("span", { class: "stato ok", text: "Completa" })),
     el("div", { class: "tabella-wrap" }, el("table", {},
-      el("thead", {}, el("tr", {}, ["Misura", "Documento", "Evento", "Registrata il", "Impronta"].map((t) => el("th", { scope: "col", text: t })))),
+      el("thead", {}, el("tr", {}, ["Misura", "Documento", "Versione", "Evento", "Registrata il", "Impronta"].map((t) => el("th", { scope: "col", text: t })))),
       el("tbody", {}, a.misure.flatMap((m) => m.evidenze.length
-        ? m.evidenze.map((e) => el("tr", {},
-          el("td", { text: m.misura }), el("td", { text: e.documento }), el("td", { text: String(e.ricevuta.id) }),
-          el("td", { text: formatoData.format(daNs(e.ricevuta.timestamp_ns)) }), el("td", {}, impronta(e.ricevuta.impronta))))
-        : [el("tr", {}, el("td", { text: m.misura }), el("td", { colspan: "4" }, el("span", { class: "stato manca", text: "Manca: gap da colmare" })))]))))));
+        ? F.documentiDi(m.evidenze).map(({ versioni }) => {
+          const e = versioni.at(-1);
+          return el("tr", {},
+            el("td", { text: m.misura }),
+            el("td", {}, e.documento, el("span", { class: "sotto", text: tipoTesto(e) })),
+            el("td", {}, `v${v.get(e)}`, cronologia(versioni)),
+            el("td", { text: String(e.ricevuta.id) }),
+            el("td", { text: formatoData.format(daNs(e.ricevuta.timestamp_ns)) }), el("td", {}, impronta(e.ricevuta.impronta)));
+        })
+        : [el("tr", {}, el("td", { text: m.misura }), el("td", { colspan: "5" }, el("span", { class: "stato manca", text: "Manca: gap da colmare" })))]))))));
 
   s.replaceChildren(
     titolo("fascicolo", "Fascicolo per l'audit"),
@@ -506,6 +617,8 @@ function disegnaFascicolo() {
 // ---------- avvio ----------
 async function avvia() {
   for (const b of document.querySelectorAll("[data-sezione]")) b.addEventListener("click", () => mostra(b.dataset.sezione));
+  preparaTema();
+  disegnaAzzera();
   mostra("clienti", { fuoco: false });
   const env = safeGetCanisterEnv();
   if (!env?.IC_ROOT_KEY) {

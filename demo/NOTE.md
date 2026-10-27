@@ -74,6 +74,17 @@ registro demo; il fascicolo e le ricevute vecchie del browser non sono piu' veri
 - Fascicolo: CSV per l'audit senza sali (una riga per evidenza, verificabile con
   `node scripts/verifica.mjs --canister <id> --evento N`); JSON di conservazione con ricevute (sali) e prova di
   ogni evento, riverificabile offline (`verificaFascicolo` in `demo/src/fascicolo.js`).
+- Tipo di documento (riferimento: FAQ ACN ODA.8–ODA.12): "strategico" (con data di approvazione) o "tecnico od
+  operativo". Tipo e data restano nel browser, nella ricevuta (`tipo_documento`, `approvato_il`) e negli export,
+  mai nel registro.
+- Versioni: stesso cliente, stessa misura e stesso nome di file (maiuscole indifferenti) = nuova versione
+  (v1, v2, …, in ordine di registrazione). Il fascicolo mostra l'ultima versione e la cronologia. Nella ricevuta:
+  `versione_documento`. I campi facoltativi della ricevuta compaiono solo se indicati: `notarizza.py` li ignora.
+  CSV: colonne `tipo_documento,approvato_il,versione_documento` in coda.
+- Tema chiaro/scuro: segue il sistema; la scelta del pulsante resta in `localStorage` (`cybervault-demo:tema`),
+  applicata da `public/tema.js` prima del disegno (la CSP vieta gli script inline). Contrasti >= 4,5:1 controllati
+  da `test_demo.mjs`.
+- "Azzera demo" (piè di pagina): cancella solo `cybervault-demo:fascicolo`; identità di prova e tema restano.
 - Metodi del canister usati: `registra_impronta`, `sono_autorizzato`, `verifica_impronta`, `prova_evento`,
   `evento`, `totale_documenti`; `autorizza` / `revoca_autorizzazione` solo da terminale.
 

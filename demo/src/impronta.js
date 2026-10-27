@@ -29,8 +29,10 @@ export async function improntaNTC1(sale, contenuto) {
 }
 
 // Stessi campi della ricevuta di notarizza.py; `canister` e' l'ID del registro.
-export function ricevutaNTC1({ documento, sale, impronta, registrazione, canister }) {
-  return {
+// Campi facoltativi del fascicolo (solo se indicati; notarizza.py li ignora, nel registro non vanno):
+// tipo_documento, approvato_il (AAAA-MM-GG), versione_documento.
+export function ricevutaNTC1({ documento, sale, impronta, registrazione, canister, tipoDocumento, approvatoIl, versioneDocumento }) {
+  const r = {
     versione: VERSIONE,
     documento,
     salt: hex(sale),
@@ -40,6 +42,10 @@ export function ricevutaNTC1({ documento, sale, impronta, registrazione, caniste
     entryHash: hex(registrazione.entryHash),
     canister,
   };
+  if (tipoDocumento) r.tipo_documento = tipoDocumento;
+  if (approvatoIl) r.approvato_il = approvatoIl;
+  if (versioneDocumento) r.versione_documento = versioneDocumento;
+  return r;
 }
 
 // JSON con gli interi grandi (timestamp in ns) scritti per esteso, come json.dump di Python.

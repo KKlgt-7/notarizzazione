@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cybervault Demo</title>
   <meta name="description" content="Demo del registro delle evidenze verificabile per i consulenti NIS2 (rete locale di prova).">
+  <script src="tema.js"></script>
   <link rel="stylesheet" href="stile.css">
   <script type="module" src="app.js"></script>
 </head>
@@ -14,6 +15,7 @@
     <div class="testata-riga">
       <p class="marchio">Cybervault <span class="etichetta-demo">Demo</span></p>
       <p class="sottotitolo">Registro delle evidenze per le misure di sicurezza di base</p>
+      <button type="button" id="tema" class="secondario tema">Tema scuro</button>
     </div>
     <p class="avviso-demo">Rete locale di prova: i dati di questa demo sono separati dal registro di produzione.</p>
     <div id="identita" class="identita" aria-live="polite">Collegamento al registro in corso…</div>
@@ -34,6 +36,7 @@
   </main>
   <footer class="piede">
     <p>Il file non lascia mai il browser: nel registro va soltanto la sua impronta SHA-256 salata. La registrazione è un'evidenza registrata e verificabile, non un servizio fiduciario qualificato.</p>
+    <div id="azzera" class="azzera"></div>
   </footer>
 </body>
 </html>

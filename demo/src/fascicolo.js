@@ -42,6 +42,24 @@ export const AREE = [
 export const TIPI_SOGGETTO = { essenziale: "Soggetto essenziale", importante: "Soggetto importante" };
 export const nomeArea = (codice) => AREE.find((a) => a.codice === codice)?.nome ?? codice;
 
+// Tipo di documento (riferimento: FAQ ACN ODA.8-ODA.12). Per gli strategici si annota la data di
+// approvazione: resta nel browser e nella ricevuta, mai nel registro.
+export const TIPI_DOCUMENTO = {
+  strategico: "Documento strategico (approvato dall'organo di amministrazione)",
+  tecnico: "Documento tecnico od operativo",
+};
+export const nomeTipoDocumento = (t) => TIPI_DOCUMENTO[t] ?? "Non indicato";
+
+// Data AAAA-MM-GG valida e non nel futuro (confronto con la data locale di oggi).
+export function dataApprovazioneValida(s, oggi = new Date()) {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [a, m, g] = s.split("-").map(Number);
+  const d = new Date(Date.UTC(a, m - 1, g));
+  if (d.getUTCFullYear() !== a || d.getUTCMonth() !== m - 1 || d.getUTCDate() !== g) return false;
+  const limite = `${oggi.getFullYear()}-${String(oggi.getMonth() + 1).padStart(2, "0")}-${String(oggi.getDate()).padStart(2, "0")}`;
+  return s <= limite;
+}
+
 const CHIAVE = "cybervault-demo:fascicolo";
 export const statoVuoto = () => ({ versione: 1, clienti: [], evidenze: [] });
 
@@ -57,6 +75,11 @@ export function salva(memoria, stato) {
   try { memoria.setItem(CHIAVE, JSON.stringify(stato)); return true; } catch { return false; }
 }
 
+// Azzera solo il fascicolo di questo browser: l'identita' di prova e il tema restano.
+export function azzera(memoria) {
+  try { memoria.removeItem(CHIAVE); return true; } catch { return false; }
+}
+
 // Codice pseudonimo progressivo (CL-0001, CL-0002, ...).
 export function aggiungiCliente(stato, { nome, tipo }) {
   if (!TIPI_SOGGETTO[tipo]) throw new Error("tipo di soggetto non valido");
@@ -66,10 +89,21 @@ export function aggiungiCliente(stato, { nome, tipo }) {
   return cliente;
 }
 
+// Controlla tipo e data prima della registrazione (anche aggiungiEvidenza la ripete).
+export function controllaTipo(tipoDocumento, approvatoIl) {
+  if (!TIPI_DOCUMENTO[tipoDocumento]) throw new Error("scegli il tipo di documento");
+  if (tipoDocumento === "strategico" && !dataApprovazioneValida(approvatoIl)) {
+    throw new Error("indica una data di approvazione valida, non nel futuro");
+  }
+  return { tipoDocumento, approvatoIl: tipoDocumento === "strategico" ? approvatoIl : undefined };
+}
+
 // La ricevuta e' salvata in JSON (timestamp_ns come stringa di cifre).
-export function aggiungiEvidenza(stato, { cliente, area, misura, ricevuta }) {
+export function aggiungiEvidenza(stato, { cliente, area, misura, ricevuta, tipoDocumento, approvatoIl }) {
+  const t = controllaTipo(tipoDocumento, approvatoIl);
   const evidenza = {
-    cliente, area, misura, documento: ricevuta.documento,
+    cliente, area, misura, documento: ricevuta.documento, tipoDocumento: t.tipoDocumento,
+    ...(t.approvatoIl ? { approvatoIl: t.approvatoIl } : {}),
     ricevuta: { ...ricevuta, timestamp_ns: String(ricevuta.timestamp_ns) },
   };
   stato.evidenze.push(evidenza);
@@ -77,6 +111,34 @@ export function aggiungiEvidenza(stato, { cliente, area, misura, ricevuta }) {
 }
 
 export const evidenzeDi = (stato, cliente) => stato.evidenze.filter((e) => e.cliente === cliente);
+
+// Versioni: stesso cliente, stessa misura e stesso nome di file (maiuscole indifferenti),
+// numerate v1, v2, ... in ordine di registrazione.
+const chiaveDocumento = (e) => JSON.stringify([e.cliente, e.area, e.misura, e.documento.toLocaleLowerCase("it")]);
+export function versioni(stato) {
+  const conta = new Map();
+  const v = new Map();
+  for (const e of stato.evidenze) {
+    const k = chiaveDocumento(e);
+    conta.set(k, (conta.get(k) ?? 0) + 1);
+    v.set(e, conta.get(k));
+  }
+  return v;
+}
+export function prossimaVersione(stato, { cliente, area, misura, documento }) {
+  const k = chiaveDocumento({ cliente, area, misura, documento });
+  return stato.evidenze.filter((e) => chiaveDocumento(e) === k).length + 1;
+}
+// Evidenze di una misura raggruppate per documento: [{ documento, versioni: [evidenza, ...] }].
+export function documentiDi(evidenze) {
+  const g = new Map();
+  for (const e of evidenze) {
+    const k = chiaveDocumento(e);
+    if (!g.has(k)) g.set(k, []);
+    g.get(k).push(e);
+  }
+  return [...g.values()].map((v) => ({ documento: v.at(-1).documento, versioni: v }));
+}
 
 // Per ogni area: misure con evidenza e misure che mancano (gap da colmare).
 export function riepilogo(stato, cliente) {
@@ -91,7 +153,9 @@ export const dataUTC = (ns) => new Date(Number(BigInt(ns) / 1_000_000n)).toISOSt
 
 // CSV per l'audit: SENZA sale. Ogni riga si verifica con
 //   node scripts/verifica.mjs --canister <canister> --evento <evento>
-const COLONNE = ["cliente", "tipo_soggetto", "area", "misura", "documento", "evento", "data_utc", "impronta", "entry_hash", "canister", "formato"];
+// Le colonne aggiunte stanno in coda: le precedenti restano al loro posto.
+const COLONNE = ["cliente", "tipo_soggetto", "area", "misura", "documento", "evento", "data_utc", "impronta", "entry_hash", "canister", "formato",
+  "tipo_documento", "approvato_il", "versione_documento"];
 function campo(v) {
   let s = String(v ?? "");
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // niente formule quando si apre in un foglio di calcolo
@@ -99,9 +163,11 @@ function campo(v) {
 }
 export function esportaCSV(stato, cliente) {
   const c = stato.clienti.find((x) => x.codice === cliente);
+  const v = versioni(stato);
   const righe = evidenzeDi(stato, cliente).map((e) => [
     cliente, c?.tipo, nomeArea(e.area), e.misura, e.documento, e.ricevuta.id,
     dataUTC(e.ricevuta.timestamp_ns), e.ricevuta.impronta, e.ricevuta.entryHash, e.ricevuta.canister, e.ricevuta.versione,
+    e.tipoDocumento, e.approvatoIl, `v${v.get(e)}`,
   ]);
   return [COLONNE, ...righe].map((r) => r.map(campo).join(",")).join("\r\n") + "\r\n";
 }
@@ -111,6 +177,7 @@ export function esportaCSV(stato, cliente) {
 export const FORMATO_JSON = "cybervault-fascicolo-demo-1";
 export function esportaJSON(stato, cliente, { canister, rootKey, prove }) {
   const c = stato.clienti.find((x) => x.codice === cliente);
+  const v = versioni(stato);
   const file = {
     formato: FORMATO_JSON,
     avviso: "Contiene i sali segreti delle evidenze: conservalo con i documenti e non condividerlo. Per l'audit usa il CSV.",
@@ -123,6 +190,7 @@ export function esportaJSON(stato, cliente, { canister, rootKey, prove }) {
       const p = prove.get(e.ricevuta.id);
       return {
         area: e.area, misura: e.misura, documento: e.documento,
+        tipoDocumento: e.tipoDocumento ?? null, approvatoIl: e.approvatoIl ?? null, versioneDocumento: v.get(e),
         ricevuta: { ...e.ricevuta, timestamp_ns: BigInt(e.ricevuta.timestamp_ns) },
         prova: p && {
           evento: {

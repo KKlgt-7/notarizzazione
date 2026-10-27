@@ -99,16 +99,136 @@ await controllo("CSV del fascicolo senza sali", async () => {
       documento, sale, impronta: randomBytes(32).toString("hex"),
       registrazione: { id: BigInt(i), timestamp: 1761400000000000000n + BigInt(i), entryHash: randomBytes(32) }, canister: "aaaaa-aa",
     });
-    F.aggiungiEvidenza(stato, { cliente: c.codice, area: "governance", misura: F.AREE[0].misure[i], ricevuta });
+    const tipo = i === 0 ? { tipoDocumento: "strategico", approvatoIl: "2026-03-15" } : { tipoDocumento: "tecnico" };
+    F.aggiungiEvidenza(stato, { cliente: c.codice, area: "governance", misura: F.AREE[0].misure[i], ricevuta, ...tipo });
   }
   const csv = F.esportaCSV(stato, c.codice);
   for (const s of sali) assert(!csv.includes(s), "il CSV contiene un sale");
   assert(!csv.includes("Cliente di prova"), "il CSV contiene il nome del cliente");
   const righe = csv.trimEnd().split("\r\n");
   assert(righe.length === 4, `attese 4 righe, trovate ${righe.length}`);
-  assert(righe[0].startsWith("cliente,tipo_soggetto,area,misura,documento,evento,data_utc,impronta"), "intestazione inattesa");
+  assert(righe[0] === "cliente,tipo_soggetto,area,misura,documento,evento,data_utc,impronta,entry_hash,canister,formato,tipo_documento,approvato_il,versione_documento",
+    `intestazione inattesa: ${righe[0]}`);
+  assert(righe[1].endsWith(",NTC1,strategico,2026-03-15,v1"), `tipo/data/versione mancanti: ${righe[1]}`);
+  assert(righe[2].endsWith(",NTC1,tecnico,,v1"), `tipo tecnico inatteso: ${righe[2]}`);
   assert(righe[2].includes(`"'=HYPERLINK(""x"")"`), "formula non neutralizzata");
   assert(righe[3].includes('"verbale, firmato.pdf"'), "virgola non protetta");
+});
+
+// Ricevuta finta per i controlli offline.
+const ricevutaFinta = (documento, i = 0) => ricevutaNTC1({
+  documento, sale: nuovoSale(), impronta: randomBytes(32).toString("hex"),
+  registrazione: { id: BigInt(i), timestamp: 1761400000000000000n + BigInt(i), entryHash: randomBytes(32) }, canister: "aaaaa-aa",
+});
+
+await controllo("versioni dello stesso documento (v1, v2, v3)", async () => {
+  const st = F.statoVuoto();
+  const a = F.aggiungiCliente(st, { nome: "A", tipo: "importante" }).codice;
+  const b = F.aggiungiCliente(st, { nome: "B", tipo: "importante" }).codice;
+  const [m0, m1] = F.AREE[1].misure;
+  const ev = (cliente, misura, documento, i) => F.aggiungiEvidenza(st, { cliente, area: "rischio", misura, ricevuta: ricevutaFinta(documento, i), tipoDocumento: "tecnico" });
+  assert(F.prossimaVersione(st, { cliente: a, area: "rischio", misura: m0, documento: "analisi.pdf" }) === 1, "prima versione non v1");
+  const e1 = ev(a, m0, "analisi.pdf", 1);
+  const altraMisura = ev(a, m1, "analisi.pdf", 2);
+  const e2 = ev(a, m0, "Analisi.PDF", 3);
+  const altroCliente = ev(b, m0, "analisi.pdf", 4);
+  const altroNome = ev(a, m0, "inventario.xlsx", 5);
+  assert(F.prossimaVersione(st, { cliente: a, area: "rischio", misura: m0, documento: "ANALISI.pdf" }) === 3, "prossima versione non v3");
+  const e3 = ev(a, m0, "analisi.pdf", 6);
+  const v = F.versioni(st);
+  const visto = [e1, e2, e3, altraMisura, altroCliente, altroNome].map((e) => v.get(e)).join(",");
+  assert(visto === "1,2,3,1,1,1", `versioni ${visto}, attese 1,2,3,1,1,1`);
+  const gruppi = F.documentiDi(F.evidenzeDi(st, a).filter((e) => e.misura === m0));
+  assert(gruppi.length === 2 && gruppi[0].versioni.length === 3 && gruppi[0].versioni.at(-1) === e3, "raggruppamento per documento errato");
+  assert(F.esportaCSV(st, a).includes(",tecnico,,v3\r\n"), "versione v3 assente dal CSV");
+});
+
+await controllo("tipo di documento e data di approvazione", async () => {
+  const st = F.statoVuoto();
+  const c = F.aggiungiCliente(st, { nome: "C", tipo: "essenziale" }).codice;
+  const prova = (tipo) => F.aggiungiEvidenza(st, { cliente: c, area: "governance", misura: F.AREE[0].misure[0], ricevuta: ricevutaFinta("politica.pdf"), ...tipo });
+  const domani = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  for (const [tipo, caso] of [
+    [{}, "senza tipo"], [{ tipoDocumento: "altro" }, "tipo sconosciuto"],
+    [{ tipoDocumento: "strategico" }, "strategico senza data"],
+    [{ tipoDocumento: "strategico", approvatoIl: "15/03/2026" }, "data in altro formato"],
+    [{ tipoDocumento: "strategico", approvatoIl: "2026-02-30" }, "data inesistente"],
+    [{ tipoDocumento: "strategico", approvatoIl: domani }, "data nel futuro"],
+  ]) {
+    let rifiutato = false;
+    try { prova(tipo); } catch { rifiutato = true; }
+    assert(rifiutato, `accettato: ${caso}`);
+  }
+  assert(st.evidenze.length === 0, "evidenze aggiunte nonostante l'errore");
+  const s = prova({ tipoDocumento: "strategico", approvatoIl: "2026-03-15" });
+  assert(s.tipoDocumento === "strategico" && s.approvatoIl === "2026-03-15", "strategico non salvato");
+  const t = prova({ tipoDocumento: "tecnico", approvatoIl: "2026-03-15" });
+  assert(t.tipoDocumento === "tecnico" && !("approvatoIl" in t), "il tecnico conserva una data");
+  assert(F.nomeTipoDocumento(undefined) === "Non indicato", "evidenze vecchie senza tipo");
+});
+
+await controllo("ricevuta: invariata senza campi nuovi, campi facoltativi in coda", async () => {
+  const base = { documento: "x.pdf", sale: new Uint8Array(32), impronta: "ab".repeat(32), registrazione: { id: 7n, timestamp: 1761400000000000001n, entryHash: new Uint8Array(32) }, canister: "aaaaa-aa" };
+  const attesa = `{\n  "versione": "NTC1",\n  "documento": "x.pdf",\n  "salt": "${"00".repeat(32)}",\n  "impronta": "${"ab".repeat(32)}",\n  "id": 7,\n  "timestamp_ns": 1761400000000000001,\n  "entryHash": "${"00".repeat(32)}",\n  "canister": "aaaaa-aa"\n}`;
+  assert(jsonConInteri(ricevutaNTC1(base)) === attesa, "ricevuta senza campi nuovi diversa da quella di prima");
+  const r = ricevutaNTC1({ ...base, tipoDocumento: "strategico", approvatoIl: "2026-03-15", versioneDocumento: 2 });
+  assert(r.versione === "NTC1" && r.tipo_documento === "strategico" && r.approvato_il === "2026-03-15" && r.versione_documento === 2, "campi facoltativi assenti");
+  const letta = leggiRicevuta(jsonConInteri(r));
+  assert(letta.timestamp_ns === 1761400000000000001n && letta.versione_documento === 2, "ricevuta con campi nuovi non riletta");
+});
+
+await controllo("azzera: toglie il fascicolo, lascia identita' e tema", async () => {
+  const m = new Map();
+  const memoria = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+  m.set("cybervault-demo:identita-prova", "[\"chiave\"]");
+  m.set("cybervault-demo:tema", "dark");
+  const st = F.statoVuoto();
+  F.aggiungiCliente(st, { nome: "D", tipo: "importante" });
+  assert(F.salva(memoria, st) && F.carica(memoria).clienti.length === 1, "fascicolo non salvato");
+  assert(F.azzera(memoria), "azzera non riuscito");
+  assert(F.carica(memoria).clienti.length === 0, "fascicolo ancora presente");
+  assert(m.get("cybervault-demo:identita-prova") === "[\"chiave\"]" && m.get("cybervault-demo:tema") === "dark", "identita' o tema cancellati");
+});
+
+// Rapporto di contrasto WCAG 2.x tra due colori #RRGGBB.
+function contrasto(a, b) {
+  const lum = (h) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+await controllo("contrasto >= 4,5:1 nei temi chiaro e scuro", async () => {
+  const css = readFileSync(join(RADICE, "demo", "public", "stile.css"), "utf8");
+  const blocco = (inizio) => {
+    const i = css.indexOf(inizio);
+    assert(i >= 0, `blocco ${inizio} non trovato`);
+    const testo = css.slice(i, css.indexOf("}", i));
+    return Object.fromEntries([...testo.matchAll(/--([a-z-]+):\s*(#[0-9A-Fa-f]{6})/g)].map((x) => [x[1], x[2]]));
+  };
+  const temi = {
+    chiaro: blocco(":root {"),
+    "scuro (sistema)": blocco(':root:not([data-theme="light"]) {'),
+    "scuro (scelto)": blocco(':root[data-theme="dark"] {'),
+  };
+  assert(JSON.stringify(temi["scuro (sistema)"]) === JSON.stringify(temi["scuro (scelto)"]), "i due blocchi del tema scuro sono diversi");
+  const coppie = [
+    ["testo", "fondo"], ["testo", "superficie"], ["testo", "campo-fondo"], ["testo", "allarme-fondo"],
+    ["testo-tenue", "fondo"], ["testo-tenue", "superficie"], ["testo-tenue", "allarme-fondo"],
+    ["verificato", "verificato-fondo"], ["verificato", "superficie"], ["verificato", "fondo"],
+    ["allarme", "allarme-fondo"], ["allarme", "superficie"], ["allarme", "fondo"],
+    ["su-verificato", "verificato"], ["salta-testo", "testo"],
+  ];
+  const bassi = [];
+  for (const [nome, t] of Object.entries(temi)) {
+    for (const [a, b] of coppie) {
+      assert(t[a] && t[b], `${nome}: manca --${t[a] ? b : a}`);
+      const r = contrasto(t[a], t[b]);
+      if (r < 4.5) bassi.push(`${nome} ${a}/${b} ${r.toFixed(2)}`);
+    }
+  }
+  assert(!bassi.length, bassi.join("; "));
 });
 
 await controllo("build della demo rifiutata fuori dalla rete locale", async () => {
@@ -144,7 +264,9 @@ if (!OFFLINE) {
     const sale = nuovoSale();
     const impronta = await improntaNTC1(sale, contenuto);
     const reg = await registro.registra(impronta);
-    const ricevuta = ricevutaNTC1({ documento: `${nome}.txt`, sale, impronta, registrazione: reg, canister: idRegistro });
+    // "secondo" ha i campi facoltativi del fascicolo: la ricevuta deve restare valida per notarizza.py.
+    const extra = nome === "secondo" ? { tipoDocumento: "strategico", approvatoIl: "2026-03-15", versioneDocumento: 2 } : {};
+    const ricevuta = ricevutaNTC1({ documento: `${nome}.txt`, sale, impronta, registrazione: reg, canister: idRegistro, ...extra });
     documenti[nome] = { contenuto, ricevuta, reg };
     return reg;
   }
@@ -189,7 +311,7 @@ if (!OFFLINE) {
     const c = F.aggiungiCliente(st, { nome: "Cliente di prova", tipo: "importante" });
     const prove = new Map();
     for (const [i, d] of [documenti.primo, s()].entries()) {
-      F.aggiungiEvidenza(st, { cliente: c.codice, area: "backup", misura: F.AREE[3].misure[i], ricevuta: d.ricevuta });
+      F.aggiungiEvidenza(st, { cliente: c.codice, area: "backup", misura: F.AREE[3].misure[i], ricevuta: d.ricevuta, tipoDocumento: "tecnico" });
       prove.set(d.ricevuta.id, await registro.provaEvento(d.reg.id));
     }
     const testo = F.esportaJSON(st, c.codice, { canister: idRegistro, rootKey, prove });
@@ -208,6 +330,7 @@ if (!OFFLINE) {
     writeFileSync(file, s().contenuto);
     writeFileSync(`${file}.ricevuta.json`, jsonConInteri(s().ricevuta), { mode: 0o600 });
     assert(leggiRicevuta(readFileSync(`${file}.ricevuta.json`, "utf8")).timestamp_ns === s().reg.timestamp, "timestamp della ricevuta alterato");
+    assert(s().ricevuta.tipo_documento === "strategico", "la ricevuta di prova non ha i campi facoltativi");
     const r = spawnSync("python3", ["-I", join(RADICE, "scripts", "notarizza.py"), "verifica", file, `${file}.ricevuta.json`], {
       cwd: RADICE, encoding: "utf8", env: { ...process.env, CANISTER: idRegistro, ICP_NETWORK: "local" },
     });

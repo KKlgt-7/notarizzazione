@@ -32,7 +32,7 @@ await build({
   logLevel: "warning",
   define: { __REGISTRO_ID__: JSON.stringify(registro) },
 });
-for (const f of ["index.html", "stile.css", ".ic-assets.json5"]) copyFileSync(join(DEMO, "public", f), join(DIST, f));
+for (const f of ["index.html", "stile.css", "tema.js", ".ic-assets.json5"]) copyFileSync(join(DEMO, "public", f), join(DIST, f));
 for (const [pacchetto, file] of [
   ["ibm-plex-sans", "ibm-plex-sans-latin-400-normal.woff2"],
   ["ibm-plex-sans", "ibm-plex-sans-latin-600-normal.woff2"],
