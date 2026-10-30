@@ -89,6 +89,7 @@ porting() {
   rm -rf "$t"
 }
 check "porting riproducibile (ic-certification 443a340)" "PORTING RIPRODUCIBILE" "$(porting 2>&1)"
+check "file congelati: migrazioni applicate, src/certificazione, root key solo da rete-locale.mjs" "Fallite 0" "$(node "$(dirname "$0")/test_congelati.mjs" 2>&1)"
 check "impresa.sh aggiorna: canister sparito (locale avviso, mainnet errore)" "Fallite: 0" "$(bash "$(dirname "$0")/test_impresa.sh" 2>&1)"
 check "equivalenza v0.11.1 -> attuale (radice, witness, NT1)" "EQUIVALENZA OK" "$(bash "$(dirname "$0")/test_equivalenza.sh" --eventi 1000 --nt1 1000 --misura 50 2>&1)"
 

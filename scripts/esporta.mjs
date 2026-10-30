@@ -8,12 +8,12 @@
 // E' la prova che l'impresa conserva quando il suo canister viene chiuso: la firma della subnet
 // resta verificabile anche quando il canister non esiste piu'.
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { Actor, HttpAgent, Certificate, lookup_path, LookupPathStatus, lookupResultToBuffer, uint8Equals } from "@icp-sdk/core/agent";
 import { Principal } from "@icp-sdk/core/principal";
 import { PipeArrayBuffer, lebDecode } from "@icp-sdk/core/candid";
 import { verifyCertification } from "@dfinity/certificate-verification";
+import { rootKeyLocale } from "./rete-locale.mjs";
 
 const [cmd, ...args] = process.argv.slice(2);
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
@@ -42,12 +42,6 @@ function hashNT1(e, prev) {
   return new Uint8Array(createHash("sha256").update(prev).update(corpo, "utf8").digest());
 }
 
-function rootKeyLocale() {
-  const trova = (o, k) => { if (o && typeof o === "object") { if (k in o) return o[k]; for (const v of Object.values(o)) { const r = trova(v, k); if (r) return r; } } return null; };
-  const rk = trova(JSON.parse(execFileSync("icp", ["network", "status", "--json"], { encoding: "utf8" })), "root_key");
-  return rk ? unhex(rk) : fail("root key locale non trovata");
-}
-
 async function mainnetRootKey() {
   return (await HttpAgent.create({ host: "https://icp-api.io" })).rootKey; // chiave radice IC integrata nella libreria
 }
@@ -57,7 +51,8 @@ if (cmd === "esporta") {
   const out = opt("--out"); if (!out) fail("manca --out");
   const canisterId = Principal.fromText(opt("--canister") ?? fail("manca --canister"));
   // Rete locale: root key da `icp network status`, mai scaricata dal replica.
-  const chiaveLocale = MAINNET ? null : rootKeyLocale();
+  let chiaveLocale = null;
+  if (!MAINNET) { try { chiaveLocale = rootKeyLocale(); } catch (err) { fail(err.message); } }
   const agent = MAINNET
     ? await HttpAgent.create({ host: "https://icp-api.io" })
     : await HttpAgent.create({ host: process.env.ICP_HOST ?? "http://localhost:8000", rootKey: chiaveLocale });

@@ -1,0 +1,121 @@
+// Version: 4.0.0
+type Data__44217153<K, V> = {var count : Nat__227979830; kvs : [var ?(K, V)]};
+type Evento__565133580 =
+  {
+    var autore : ?Principal;
+    entryHash : Blob;
+    id : Nat;
+    impronta : Text;
+    prevHash : Blob;
+    var revocataId : ?Nat;
+    rif : ?Nat;
+    timestamp : Int;
+    tipo : Tipo__560805499
+  };
+type Evento__606829310 =
+  {
+    var autore : ?Principal;
+    entryHash : Blob;
+    id : Nat;
+    impronta : Text;
+    prevHash : Blob;
+    var revocataId : ?Nat;
+    rif : ?Nat;
+    timestamp : Int;
+    tipo : Tipo__107106755
+  };
+type Hash__133710391 = Blob;
+type Internal__283199666<K, V> =
+  {children : [var ?Node__204828119<K, V>]; data : Data__44217153<K, V>};
+type IntervalLength__350404559 = Nat;
+type Interval__758542881 =
+  {len : IntervalLength__350404559; prefix : Prefix__618297125};
+type Key__633847456 = Blob;
+type LabeledTree__799976658 =
+  {#leaf : Leaf__586039182; #subtree : OT__554014649};
+type Leaf__586039182 =
+  {leaf_hash : Hash__133710391; value : Value__495195542};
+type Leaf__598469445<K, V> = {data : Data__44217153<K, V>};
+type List__355132335<T_1> =
+  {
+    var blockIndex : Nat__227979830;
+    var blocks : [var [var ?T_1]];
+    var elementIndex : Nat__227979830
+  };
+type List__836382695<T_1> = List__355132335<T_1>;
+type Map__230067015<K, V> = Map__405889023<K, V>;
+type Map__405889023<K, V> = Map__603270868<K, V>;
+type Map__603270868<K, V> =
+  {var root : Node__204828119<K, V>; var size : Nat__227979830};
+type Nat__227979830 = Nat__920180692;
+type Nat__920180692 = Nat;
+type NewActor__199414735 =
+  {
+    autorizzati : Map__230067015<Principal, ()>;
+    eventi : List__836382695<Evento__606829310>;
+    indice : Map__230067015<Text, Nat>;
+    quote : Map__230067015<Principal, Quota__820566262>;
+    registrate : Map__230067015<Principal, Nat>;
+    var testa : Blob
+  };
+type NewActor__472930134 =
+  {certStore : Store__366985023; var certificatiFino : Nat};
+type Node__204828119<K, V> =
+  {#internal : Internal__283199666<K, V>; #leaf : Leaf__598469445<K, V>};
+type OT__554014649 = ?T__497148846;
+type OldActor__325510172 = {};
+type OldActor__802501814 = {};
+type Prefix__545363520 = [Nat8];
+type Prefix__618297125 = [Nat8];
+type Quota__768126548 = {conteggio : Nat; inizio : Int};
+type Quota__820566262 = {conteggio : Nat; inizio : Int};
+type Store__366985023 = {var tree : Tree__779941185};
+type T__497148846 =
+  {
+    #fork :
+      {
+        hash : Hash__133710391;
+        interval : Interval__758542881;
+        left : T__497148846;
+        right : T__497148846
+      };
+    #prefix :
+      {
+        here : LabeledTree__799976658;
+        key : Key__633847456;
+        labeled_hash : Hash__133710391;
+        prefix : Prefix__545363520;
+        rest : OT__554014649;
+        tree_hash : Hash__133710391
+      }
+  };
+type Tipo__107106755 = {#registrata; #revocata};
+type Tipo__560805499 = {#registrata; #revocata};
+type Tree__779941185 = LabeledTree__799976658;
+type Value__495195542 = Blob;
+{
+  "20261018_120000" : (_old : OldActor__802501814) -> NewActor__199414735;
+  "20261019_090000" : (_old : OldActor__325510172) -> NewActor__472930134
+}
+actor  {
+  stable autorizzati :
+    {var root : Node__204828119<Principal, ()>; var size : Nat__227979830};
+  stable certStore : {var tree : Tree__779941185};
+  stable var certificatiFino : Nat;
+  stable eventi :
+    {
+      var blockIndex : Nat__227979830;
+      var blocks : [var [var ?Evento__565133580]];
+      var elementIndex : Nat__227979830
+    };
+  stable indice :
+    {var root : Node__204828119<Text, Nat>; var size : Nat__227979830};
+  stable quote :
+    {
+      var root : Node__204828119<Principal, Quota__768126548>;
+      var size : Nat__227979830
+    };
+  stable registrate :
+    {var root : Node__204828119<Principal, Nat>; var size : Nat__227979830};
+  stable var testa : Blob
+};

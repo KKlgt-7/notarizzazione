@@ -7,7 +7,7 @@
 //   node scripts/verifica.mjs [--rete ic] [--canister <id|nome>] --evento N  prova del solo evento N
 //   --archivio   non rifiuta certificati vecchi (prove conservate): prima dell'esito stampa
 //                "MODALITÀ ARCHIVIO: freschezza non controllata, certificato del <data>"
-// Rete locale: root key sempre da `icp network status --json`, mai scaricata dal replica.
+// Rete locale: root key sempre da `icp network status --json` (scripts/rete-locale.mjs), mai scaricata dal replica.
 //
 // Albero certificato del canister (radice = certified_data):
 //   ["eventi", be64(id)] -> entryHash   ["testa"] -> testa   ["lunghezza"] -> be64(n)
@@ -19,6 +19,7 @@ import {
 import { Principal } from "@icp-sdk/core/principal";
 import { PipeArrayBuffer, lebDecode } from "@icp-sdk/core/candid";
 import { verifyCertification } from "@dfinity/certificate-verification";
+import { rootKeyLocale } from "./rete-locale.mjs";
 
 const args = process.argv.slice(2);
 const opt = (nome) => { const i = args.indexOf(nome); return i >= 0 ? args[i + 1] : undefined; };
@@ -69,14 +70,6 @@ function hashNT1(e, prev) {
   return new Uint8Array(createHash("sha256").update(prev).update(corpo, "utf8").digest());
 }
 
-function trova(obj, chiave) {
-  if (obj && typeof obj === "object") {
-    if (chiave in obj) return obj[chiave];
-    for (const v of Object.values(obj)) { const r = trova(v, chiave); if (r) return r; }
-  }
-  return null;
-}
-
 // --canister accetta un ID (es. 4caro-...) oppure un nome del progetto (es. notarizzazione)
 const risolvi = (nome) => execFileSync("icp", ["canister", "status", nome, "--id-only",
   ...(MAINNET ? ["-e", "ic"] : [])], { encoding: "utf8" }).trim();
@@ -90,10 +83,7 @@ if (MAINNET) {
   agent = await HttpAgent.create({ host: "https://icp-api.io" });
   rootKey = agent.rootKey; // chiave radice IC integrata nella libreria, mai scaricata
 } else {
-  const st = JSON.parse(execFileSync("icp", ["network", "status", "--json"], { encoding: "utf8" }));
-  const rk = trova(st, "root_key");
-  if (!rk) fail("root key locale non trovata");
-  rootKey = Uint8Array.from(Buffer.from(rk, "hex"));
+  try { rootKey = rootKeyLocale(); } catch (err) { fail(err.message); }
   agent = await HttpAgent.create({ host: process.env.ICP_HOST ?? "http://localhost:8000", rootKey });
 }
 const actor = Actor.createActor(idlFactory, { agent, canisterId: principal });

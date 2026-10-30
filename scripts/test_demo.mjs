@@ -18,6 +18,7 @@ import { Principal } from "@icp-sdk/core/principal";
 import * as F from "../demo/src/fascicolo.js";
 import { hex, improntaNTC1, jsonConInteri, leggiRicevuta, nuovoSale, ricevutaNTC1 } from "../demo/src/impronta.js";
 import { creaRegistro } from "../demo/src/rete.js";
+import { rootKeyLocale } from "./rete-locale.mjs";
 import { catenaAttorno, ErroreVerifica, FRESCHEZZA_MS, hashNT1, verificaDocumento, verificaProva } from "../demo/src/verifica.js";
 
 const RADICE = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -297,11 +298,10 @@ if (!OFFLINE) {
   if (!idRegistro) { console.log("FAIL  registro demo: manca demo/.locale/registro.txt (bash demo/avvia.sh)"); process.exit(1); }
   if (!existsSync(CHIAVE)) { console.log("FAIL  identita' di test: esegui prima 'node scripts/test_demo.mjs prepara'"); process.exit(1); }
   const identity = Ed25519KeyIdentity.generate(Uint8Array.from(Buffer.from(JSON.parse(readFileSync(CHIAVE, "utf8")).seme, "hex")));
-  // Root key della rete locale da `icp network status` (nessuna identita'), come i cookie ic_env nel browser.
-  const stato = execFileSync("icp", ["network", "status", "--json"], { cwd: RADICE, encoding: "utf8" });
-  const rk = JSON.parse(stato).root_key ?? stato.match(/"root_key"\s*:\s*"([0-9a-f]+)"/)?.[1];
-  assert(rk, "root key locale non trovata");
-  const rootKey = Uint8Array.from(Buffer.from(rk, "hex"));
+  // Root key della rete locale (scripts/rete-locale.mjs, nessuna identita'), come i cookie ic_env nel browser.
+  let rootKey;
+  try { rootKey = rootKeyLocale({ cwd: RADICE }); }
+  catch (err) { console.log(`FAIL  ${err.message}`); process.exit(1); }
   const canisterId = Principal.fromText(idRegistro);
   const registro = await creaRegistro({ host: HOST, canisterId, rootKey, identity });
 
@@ -343,9 +343,12 @@ if (!OFFLINE) {
     const ora = Date.now;
     Date.now = () => ora() + 2 * FRESCHEZZA_MS; // la libreria confronta il certificato con Date.now()
     try {
-      let rifiutato = false;
-      try { await verificaProva(prova, { canisterId, rootKey }); } catch (err) { rifiutato = err instanceof ErroreVerifica; }
-      assert(rifiutato, "certificato di 10 minuti fa accettato nella verifica dal vivo");
+      let errore = null;
+      try { await verificaProva(prova, { canisterId, rootKey }); } catch (err) { errore = err; }
+      assert(errore, "certificato di 10 minuti fa accettato nella verifica dal vivo");
+      // Rifiutato proprio per l'eta' della firma, non per witness, root key o altro.
+      assert(errore instanceof ErroreVerifica && errore.message.includes("fuori dai 5 minuti"),
+        `rifiutato per un altro motivo: ${errore?.message ?? errore}`);
       const p = await verificaProva(prova, { canisterId, rootKey, archivio: true });
       assert(p.archivio === true, "modalita' archivio non riportata");
     } finally { Date.now = ora; }

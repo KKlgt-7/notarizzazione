@@ -7,6 +7,10 @@ main = "src/main.mo"
 
 [canisters.notarizzazione.migrations]
 chain = "src/migrations"
+check-limit = 1
+
+[canisters.notarizzazione.check-stable]
+path = "deployed/notarizzazione.most"
 
 [toolchain]
 moc = "2.0.0"

@@ -12,6 +12,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Actor, HttpAgent } from "@icp-sdk/core/agent";
 import { Ed25519KeyIdentity } from "@icp-sdk/core/identity";
 import { Principal } from "@icp-sdk/core/principal";
+import { rootKeyLocale } from "./rete-locale.mjs";
 
 const HOST = process.env.ICP_HOST ?? "http://localhost:8000";
 if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(HOST)) {
@@ -44,17 +45,14 @@ const idlFactory = ({ IDL }) => {
 
 const canisterId = Principal.fromText(opt("--canister", null) ??
   execFileSync("icp", ["canister", "status", "notarizzazione", "--id-only"], { encoding: "utf8" }).trim());
-// Root key della rete locale da `icp network status`, mai scaricata dal replica. Letta una volta sola.
+// Root key della rete locale (scripts/rete-locale.mjs), mai scaricata dal replica. Letta una volta sola.
 let chiaveLocale;
-function rootKeyLocale() {
+function chiave() {
   if (chiaveLocale) return chiaveLocale;
-  const trova = (o, k) => { if (o && typeof o === "object") { if (k in o) return o[k]; for (const v of Object.values(o)) { const r = trova(v, k); if (r) return r; } } return null; };
-  const rk = trova(JSON.parse(execFileSync("icp", ["network", "status", "--json"], { encoding: "utf8" })), "root_key");
-  if (!rk) { console.error("root key locale non trovata"); process.exit(1); }
-  return (chiaveLocale = Uint8Array.from(Buffer.from(rk, "hex")));
+  try { return (chiaveLocale = rootKeyLocale()); } catch (err) { console.error(err.message); process.exit(1); }
 }
 const attore = async (identity) => {
-  const agent = await HttpAgent.create({ host: HOST, identity, rootKey: rootKeyLocale() });
+  const agent = await HttpAgent.create({ host: HOST, identity, rootKey: chiave() });
   return Actor.createActor(idlFactory, { agent, canisterId });
 };
 const perc = (a, p) => a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p))] : 0;

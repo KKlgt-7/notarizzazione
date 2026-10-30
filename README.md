@@ -44,6 +44,7 @@ Implementazione: `src/NT1.mo`.
     ./scripts/test.sh                                # 38 controlli (chiede la password di cybervault-prod per autorizzare le identita' di test)
     bash scripts/test_equivalenza.sh                 # solo locale: radice, witness e NT1 identici alla v0.11.1, allocazione per voce
     bash scripts/test_impresa.sh                     # impresa.sh aggiorna su canister spariti o non nostri (nessuna rete)
+    node scripts/test_congelati.mjs                  # nessuna rete: migrazioni applicate e src/certificazione invariate (hash), root key locale solo da rete-locale.mjs
 
 La ricevuta contiene il salt segreto: conservala con il documento e non pubblicarla
 (i file *.ricevuta.json sono esclusi da git). Per rendere l'impronta non piu'
@@ -55,6 +56,29 @@ Lo stato del canister e' inizializzato dalla catena di migrazioni in src/migrati
 (mops). Un file di migrazione gia' applicato non va mai modificato, rinominato o
 cancellato: ogni cambio di struttura va in un nuovo file con timestamp successivo.
 Prima di ogni deploy: mops check.
+src/migrations/20261019_090000.mo importa src/certificazione/CertTree (che usa MerkleTree e Dyadic):
+anche quei file sono congelati. node scripts/test_congelati.mjs controlla gli hash delle migrazioni
+applicate e di src/certificazione; dopo il deploy di una nuova migrazione va aggiunto il suo hash.
+
+Controllo di compatibilita' con la versione pubblicata: deployed/notarizzazione.most e' la firma
+stabile della v0.12.0, ricavata dal tag v0.12.0 con la stessa build che produce il Wasm verificato
+(2b40bcd7...4b15). SHA-256 del file: ddc059fe56a97b9cf9ddcdddf02a0fee18e41bf74d822d57aabe91c70ef7437b.
+mops.toml lo usa in [canisters.notarizzazione.check-stable]: mops check segnala ogni modifica dei
+campi stabili incompatibile con il canister pubblicato. check-limit = 1: al massimo una migrazione
+nuova per build.
+
+Dopo ogni upgrade su mainnet il .most va aggiornato dal tag della versione pubblicata, mai da una
+build della cartella di lavoro:
+
+    D=$(mktemp -d)
+    git archive <tag> | tar -x -C "$D"
+    (cd "$D" && mops install)
+    (cd "$D" && bash scripts/build_verificabile.sh --solo-hash)   # deve dare l'hash del CHANGELOG per <tag>; altrimenti fermarsi
+    mkdir -p deployed && cp "$D/.mops/.build/notarizzazione.most" deployed/
+    sha256sum deployed/notarizzazione.most                        # da riportare qui sopra
+    rm -rf "$D"
+
+Il nuovo .most va nello stesso commit dell'hash aggiornato.
 
 ## Cosa prova e cosa NON prova
 
