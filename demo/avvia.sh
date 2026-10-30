@@ -7,7 +7,8 @@
 # 1. rete locale (la avvia se serve; rifiuta se non e' su localhost)
 # 2. registro demo: canister staccato dal progetto con lo STESSO Wasm verificato di notarizzazione
 #    (hash controllato), controller solo demo-locale; separato dal registro di produzione
-# 3. interfaccia: icp deploy demo (asset canister), controller demo-locale
+# 3. interfaccia: icp deploy sito-demo (static-site, header in demo/public/_headers), controller demo-locale.
+#    Il vecchio asset canister `demo` non viene piu' pubblicato (resta in icp.yaml; mai reinstall).
 #
 # Identita': solo demo-locale (in chiaro, solo locale), sempre indicata con --identity. Mai cybervault-prod.
 # Da creare una volta sola:  icp identity new demo-locale --storage plaintext
@@ -99,13 +100,15 @@ if [ -f demo/.locale/autorizzati.txt ]; then
   done < demo/.locale/autorizzati.txt
 fi
 
-echo "4/4 Interfaccia (asset canister demo)"
-icp deploy demo -e local --identity "$ID_DEMO"
-DEMO_ID="$(icp canister status demo -e local --id-only --identity "$ID_DEMO" | tail -1)"
+echo "4/4 Interfaccia (static-site sito-demo)"
+icp deploy sito-demo -e local --identity "$ID_DEMO"
+DEMO_ID="$(icp canister status sito-demo -e local --id-only --identity "$ID_DEMO" | tail -1)"
 PORTA="$(icp network status | sed -n 's|^Gateway Url: http://[^:]*:\([0-9]*\).*|\1|p')"
 
 echo
-echo "DEMO PRONTA: http://$DEMO_ID.localhost:${PORTA:-8000}/"
+# Indirizzo con il nome: non cambia se la rete ricrea il canister con un altro ID (l'origine conta per II).
+echo "DEMO PRONTA: http://sito-demo.local.localhost:${PORTA:-8000}/"
+echo "  (ID del canister: $DEMO_ID; usa sempre l'indirizzo con il nome)"
 echo "Registro demo: $ID"
 echo "Per abilitare l'identita' di prova di un browser (principal mostrato nella pagina):"
 echo "  icp canister call $ID autorizza '(principal \"<principal>\")' -n local --identity $ID_DEMO"

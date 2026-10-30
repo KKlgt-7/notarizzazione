@@ -16,6 +16,18 @@ canisters:
         build:
           - npm run demo:build
 
+  # Interfaccia web di DEMO su static-site (certified-assets), SOLO rete locale: sostituisce `demo`,
+  # che resta com'e' (mai reinstall: e' un canister diverso, con un'altra interfaccia).
+  # Header di sicurezza e CSP in demo/public/_headers (static-site ignora .ic-assets.json5).
+  # presync: la build gira con ICP_CLI_ENVIRONMENT impostato, che demo/build.mjs controlla.
+  - name: sito-demo
+    recipe:
+      type: "@dfinity/static-site@v0.4.1"
+      configuration:
+        dir: demo/dist
+        presync:
+          - npm run demo:build
+
 environments:
   - name: ic
     network: ic

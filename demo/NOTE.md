@@ -20,8 +20,10 @@ Prerequisiti: `icp` 1.7.0, `mops`, `ic-wasm`, Node 22, `npm install` gia' fatto 
    (sotto WSL l'orologio puo' restare indietro dopo una sospensione). Se nessun riferimento risponde, avvisa e
    prosegue. Poi avvia la rete locale se serve, ricompila il Wasm verificato del registro (stesso hash di
    `notarizzazione`), crea il registro demo se manca (o se la rete e' stata riavviata), controlla che esegua
-   quel Wasm e pubblica l'interfaccia con `icp deploy demo`. Alla fine stampa l'indirizzo, del tipo
-   `http://<id-demo>.localhost:8000/`.
+   quel Wasm e pubblica l'interfaccia con `icp deploy sito-demo` (canister static-site). Alla fine stampa
+   l'indirizzo con il nome, `http://sito-demo.local.localhost:8000/`, e l'ID del canister. Usa sempre
+   l'indirizzo con il nome: se la rete ricrea il canister con un altro ID, l'origine non cambia (conta per
+   le chiavi del browser e, in futuro, per il principal di Internet Identity).
 
 3. Apri l'indirizzo. In alto c'e' il principal dell'identita' di prova del browser: abilitalo a registrare con
 
@@ -93,12 +95,13 @@ registro demo; il fascicolo e le ricevute vecchie del browser non sono piu' veri
 - Metodi del canister usati: `registra_impronta`, `sono_autorizzato`, `verifica_impronta`, `prova_evento`,
   `evento`, `totale_documenti`; `autorizza` / `revoca_autorizzazione` solo da terminale.
 
-File: `demo/src/` (impronta, verifica, rete, identita, fascicolo, app), `demo/public/` (pagina, stile, CSP in
-`.ic-assets.json5`), `demo/build.mjs` (esbuild, font IBM Plex inclusi), `demo/avvia.sh`, `scripts/test_demo.mjs`.
+File: `demo/src/` (impronta, verifica, rete, identita, fascicolo, app), `demo/public/` (pagina, stile, header e
+CSP in `_headers`; `.ic-assets.json5` solo per il vecchio canister `demo`), `demo/build.mjs` (esbuild, font IBM
+Plex inclusi), `demo/avvia.sh`, `scripts/test_demo.mjs`.
 
 ## Verso la rete pubblica (NON fatto)
 
-- Canister di demo separati anche li': un registro demo e un asset canister dedicati, mai il registro di
+- Canister di demo separati anche li': un registro demo e un canister static-site dedicati, mai il registro di
   produzione, con un controller dedicato alla demo (non cybervault-prod).
 - Accesso: Internet Identity al posto della chiave di prova del browser (`demo/src/identita.js` e' l'unico modulo
   da sostituire) + elenco di principal ammessi con `autorizza`, gestito dal controller.
@@ -106,7 +109,9 @@ File: `demo/src/` (impronta, verifica, rete, identita, fascicolo, app), `demo/pu
   totale. Non esistono un tetto giornaliero globale ne' limiti configurabili: richiederebbero una modifica di
   `src/main.mo` (da decidere a parte).
 - Da cambiare per la rete pubblica: root key integrata nella libreria (non dal file nel fascicolo JSON),
-  `connect-src` della CSP, blocco "solo locale" della build, `version` e controllo dell'hash dell'asset canister.
+  `connect-src` della CSP, `host` dell'agent (oggi `location.origin`: senza, su `*.localhost` l'agent chiama
+  `http://localhost:8000`, bloccato dalla CSP; `icp.net` non e' tra gli host che riconosce), blocco "solo locale"
+  della build, hash dei contenuti con `state_hash` (vedi skill static-site).
 
 ## Stima dei costi (da rimisurare sulla subnet scelta)
 
@@ -120,7 +125,15 @@ File: `demo/src/` (impronta, verifica, rete, identita, fascicolo, app), `demo/pu
 
 ## Note tecniche
 
-- icp.yaml: la recipe `@dfinity/asset-canister@v2.3.0` inserisce i comandi di `build` nello YAML senza
+- Interfaccia su `sito-demo`, recipe `@dfinity/static-site@v0.4.1` (canister certified-assets: ogni risposta
+  certificata). Versione scelta dalla pagina delle release di dfinity/icp-cli-recipes: v0.4.0 (skill), v0.4.1
+  (7 ottobre), v0.4.2 (29 ottobre, troppo recente). Tra patch della serie 0.4 si aggiorna con un upgrade normale.
+  Header e CSP in `demo/public/_headers` (copiato in `dist` da `build.mjs`): gli stessi del vecchio canister,
+  compresi quelli che aggiungeva `security_policy: "hardened"`, perche' static-site non ne aggiunge nessuno.
+  Niente `_redirects`: c'e' una sola pagina. La build gira in `presync`, dove icp-cli imposta `ICP_CLI_ENVIRONMENT`.
+- Vecchio asset canister `demo`: resta in icp.yaml e sulla rete attuale ma `avvia.sh` non lo pubblica piu'.
+  Mai `--mode reinstall` per trasformarlo in static-site (canister diversi): si usa il nuovo `sito-demo`.
+- icp.yaml (vecchio `demo`): la recipe `@dfinity/asset-canister@v2.3.0` inserisce i comandi di `build` nello YAML senza
   virgolette (`- {{ this }}`): comandi con `: `, `{`, virgolette o `>` rompono il manifest
   (`build.steps: invalid type`). Per questo in `build` c'e' solo `npm run demo:build` e il blocco "solo locale"
   sta in `demo/build.mjs`.

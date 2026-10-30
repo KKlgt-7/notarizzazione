@@ -40,6 +40,9 @@ export const normEvento = (e) => ({
 });
 
 // rootKey: dal cookie ic_env (browser) o da `icp network status` (test). Mai scaricata dalla rete.
+// host: il browser passa location.origin. Senza host, @icp-sdk/core 6.1.1 su una pagina *.localhost
+// chiamerebbe http://localhost:8000, un'altra origine bloccata da connect-src 'self' in _headers.
+// Da rivedere per mainnet (icp.net non e' tra gli host che l'agent riconosce).
 export async function creaRegistro({ host, canisterId, rootKey, identity }) {
   const agent = await HttpAgent.create({ host, rootKey, identity });
   const a = Actor.createActor(idlFactory, { agent, canisterId });

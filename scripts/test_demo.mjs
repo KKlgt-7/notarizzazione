@@ -249,6 +249,23 @@ await controllo("build della demo rifiutata fuori dalla rete locale", async () =
   }
 });
 
+await controllo("_headers di sito-demo: stessi header di sicurezza del vecchio canister", async () => {
+  const intestazioni = readFileSync(join(RADICE, "demo", "public", "_headers"), "utf8");
+  const vecchio = readFileSync(join(RADICE, "demo", "public", ".ic-assets.json5"), "utf8");
+  const csp = vecchio.match(/"Content-Security-Policy":\s*"([^"]+)"/)?.[1];
+  const pp = vecchio.match(/"Permissions-Policy":\s*"([^"]+)"/)?.[1];
+  assert(csp && pp, "CSP o Permissions-Policy non trovate in .ic-assets.json5");
+  // Blocco /* : header di .ic-assets.json5 piu' quelli aggiunti da security_policy "hardened".
+  const blocco = intestazioni.split(/^\/\*\s*$/m)[1]?.split(/^\s*$/m)[0] ?? "";
+  for (const riga of [
+    `Content-Security-Policy: ${csp}`, `Permissions-Policy: ${pp}`, "X-Frame-Options: DENY",
+    "X-Content-Type-Options: nosniff", "Referrer-Policy: same-origin",
+    "Strict-Transport-Security: max-age=31536000; includeSubDomains", "X-XSS-Protection: 1; mode=block",
+  ]) assert(blocco.split("\n").some((r) => r.trim() === riga), `manca nel blocco /*: ${riga}`);
+  const build = readFileSync(join(RADICE, "demo", "build.mjs"), "utf8");
+  assert(/\[[^\]]*"_headers"[^\]]*\]\) copyFileSync/.test(build), "demo/build.mjs non copia _headers in dist");
+});
+
 // ---------- controlli sulla rete locale ----------
 
 if (!OFFLINE) {
