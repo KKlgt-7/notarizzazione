@@ -63,9 +63,11 @@ registro demo; il fascicolo e le ricevute vecchie del browser non sono piu' veri
 - Registrazione: `registra_impronta`. Il browser scarica `<file>.ricevuta.json` (stessi campi di notarizza.py,
   `canister` = ID del registro demo) e salva l'evidenza nel fascicolo locale. Il sale e' nella ricevuta e nel
   fascicolo del browser: e' un segreto.
-- Verifica (stessa logica di `verifica.mjs --evento N --archivio`): ricalcolo dell'impronta con il sale,
+- Verifica dal vivo (stessa logica di `verifica.mjs --evento N`): ricalcolo dell'impronta con il sale,
   `prova_evento(id)`, hash NT1 ricalcolato, firma della rete verificata con `@dfinity/certificate-verification`
-  (root key dal cookie `ic_env`), witness `["eventi", be64(id)]`, poi `verifica_impronta`. Esiti: "Verifica
+  (root key dal cookie `ic_env`) e freschezza entro 5 minuti dall'ora del PC (`FRESCHEZZA_MS`: una risposta
+  vecchia o un orologio sbagliato danno "Verifica non superata"), witness `["eventi", be64(id)]`, poi
+  `verifica_impronta`. Esiti: "Verifica
   superata", "Manomesso" (ricevuta coerente con l'evento ma file diverso: impronta registrata e impronta del
   file a confronto), "Questa ricevuta non appartiene al registro attuale" (all'evento della ricevuta il
   registro ha un'altra impronta o un altro hash: registro ricreato con lo stesso ID dopo un riavvio della rete
@@ -73,7 +75,10 @@ registro demo; il fascicolo e le ricevute vecchie del browser non sono piu' veri
 - Catena: `evento(id-1)` e `evento(id+1)`, collegamenti `prevHash` e hash NT1 ricalcolati.
 - Fascicolo: CSV per l'audit senza sali (una riga per evidenza, verificabile con
   `node scripts/verifica.mjs --canister <id> --evento N`); JSON di conservazione con ricevute (sali) e prova di
-  ogni evento, riverificabile offline (`verificaFascicolo` in `demo/src/fascicolo.js`).
+  ogni evento, riverificabile offline (`verificaFascicolo` in `demo/src/fascicolo.js`). Solo questa verifica usa
+  la modalita' archivio (certificati vecchi accettati, se ne riporta la data). In locale la root key viene dal
+  file stesso, quindi NON e' una prova indipendente: lo dicono il campo `avvisoVerifica` del JSON, la sezione
+  Esporta dell'interfaccia e il valore `avviso` restituito da `verificaFascicolo`.
 - Tipo di documento (riferimento: FAQ ACN ODA.8–ODA.12): "strategico" (con data di approvazione) o "tecnico od
   operativo". Tipo e data restano nel browser, nella ricevuta (`tipo_documento`, `approvato_il`) e negli export,
   mai nel registro.

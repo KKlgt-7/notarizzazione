@@ -18,7 +18,7 @@ import { Principal } from "@icp-sdk/core/principal";
 import * as F from "../demo/src/fascicolo.js";
 import { hex, improntaNTC1, jsonConInteri, leggiRicevuta, nuovoSale, ricevutaNTC1 } from "../demo/src/impronta.js";
 import { creaRegistro } from "../demo/src/rete.js";
-import { catenaAttorno, hashNT1, verificaDocumento } from "../demo/src/verifica.js";
+import { catenaAttorno, ErroreVerifica, FRESCHEZZA_MS, hashNT1, verificaDocumento, verificaProva } from "../demo/src/verifica.js";
 
 const RADICE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const HOST = process.env.ICP_HOST ?? "http://127.0.0.1:8000";
@@ -119,6 +119,15 @@ await controllo("CSV del fascicolo senza sali", async () => {
 const ricevutaFinta = (documento, i = 0) => ricevutaNTC1({
   documento, sale: nuovoSale(), impronta: randomBytes(32).toString("hex"),
   registrazione: { id: BigInt(i), timestamp: 1761400000000000000n + BigInt(i), entryHash: randomBytes(32) }, canister: "aaaaa-aa",
+});
+
+await controllo("JSON del fascicolo: avviso sulla root key presa dal file", async () => {
+  const st = F.statoVuoto();
+  const c = F.aggiungiCliente(st, { nome: "Cliente di prova", tipo: "importante" });
+  F.aggiungiEvidenza(st, { cliente: c.codice, area: "backup", misura: F.AREE[3].misure[0], ricevuta: ricevutaFinta("piano.pdf"), tipoDocumento: "tecnico" });
+  const f = JSON.parse(F.esportaJSON(st, c.codice, { canister: "aaaaa-aa", rootKey: randomBytes(32), prove: new Map() }));
+  assert(f.avvisoVerifica === F.AVVISO_ROOT_KEY_LOCALE, "manca avvisoVerifica nel JSON esportato");
+  assert(/NON è una prova indipendente/.test(F.AVVISO_ROOT_KEY_LOCALE), "testo dell'avviso inatteso");
 });
 
 await controllo("versioni dello stesso documento (v1, v2, v3)", async () => {
@@ -288,6 +297,20 @@ if (!OFFLINE) {
     const r = await verificaDocumento({ registro, rootKey, ricevuta: s().ricevuta, contenuto: s().contenuto });
     assert(r.esito === "superata", `esito ${r.esito}${r.motivo ? ": " + r.motivo : ""}`);
     assert(r.stato === "attiva", `stato ${r.stato}`);
+    assert(r.prova.archivio === false, "la verifica dal vivo e' in modalita' archivio");
+  });
+
+  await controllo("certificato vecchio: rifiutato dal vivo, accettato in archivio", async () => {
+    const prova = await registro.provaEvento(s().reg.id);
+    const ora = Date.now;
+    Date.now = () => ora() + 2 * FRESCHEZZA_MS; // la libreria confronta il certificato con Date.now()
+    try {
+      let rifiutato = false;
+      try { await verificaProva(prova, { canisterId, rootKey }); } catch (err) { rifiutato = err instanceof ErroreVerifica; }
+      assert(rifiutato, "certificato di 10 minuti fa accettato nella verifica dal vivo");
+      const p = await verificaProva(prova, { canisterId, rootKey, archivio: true });
+      assert(p.archivio === true, "modalita' archivio non riportata");
+    } finally { Date.now = ora; }
   });
 
   await controllo("file modificato di un byte: manomesso", async () => {
@@ -316,8 +339,9 @@ if (!OFFLINE) {
     }
     const testo = F.esportaJSON(st, c.codice, { canister: idRegistro, rootKey, prove });
     assert(!testo.includes("Cliente di prova"), "il JSON contiene il nome del cliente");
-    const esiti = await F.verificaFascicolo(testo);
+    const { esiti, avviso } = await F.verificaFascicolo(testo);
     assert(esiti.length === 2, `attese 2 evidenze verificate, trovate ${esiti.length}`);
+    assert(avviso === F.AVVISO_ROOT_KEY_LOCALE, "manca l'avviso sulla root key presa dal file");
     // Un fascicolo alterato non deve passare.
     const alterato = testo.replace(s().ricevuta.impronta, "0".repeat(64));
     let rifiutato = false;

@@ -1,5 +1,5 @@
-// Verifiche della demo: stessa logica di `scripts/verifica.mjs --evento N --archivio`,
-// con Web Crypto (funziona nel browser e in Node 22).
+// Verifiche della demo: stessa logica di `scripts/verifica.mjs --evento N` (dal vivo, firma entro 5 minuti);
+// solo il fascicolo JSON conservato usa la modalita' archivio. Web Crypto: funziona nel browser e in Node 22.
 //
 // Albero certificato del registro: ["eventi", be64(id)] -> entryHash, ["testa"], ["lunghezza"] -> be64(n).
 import { Certificate, lookup_path, LookupPathStatus, lookupResultToBuffer, uint8Equals } from "@icp-sdk/core/agent";
@@ -26,8 +26,10 @@ function leggi(tree, path, cosa) {
 }
 
 // Prova di un evento: NT1 ricalcolato, firma della rete (BLS, root key), witness dell'evento.
-// Modalita' archivio: un certificato vecchio non viene rifiutato, se ne riporta la data.
-export async function verificaProva(prova, { canisterId, rootKey }) {
+// Dal vivo (default): la firma deve avere al massimo FRESCHEZZA_MS di scarto dall'ora del PC.
+// Modalita' archivio (solo prove conservate): un certificato vecchio non viene rifiutato, se ne riporta la data.
+export const FRESCHEZZA_MS = 5 * 60 * 1000;
+export async function verificaProva(prova, { canisterId, rootKey, archivio = false }) {
   const e = prova.evento;
   const h = await hashNT1(e, e.prevHash);
   if (!uint8Equals(h, e.entryHash)) fail("l'hash NT1 ricalcolato non corrisponde all'evento");
@@ -36,9 +38,15 @@ export async function verificaProva(prova, { canisterId, rootKey }) {
   try {
     tree = await verifyCertification({
       canisterId, encodedCertificate: prova.certificato, encodedTree: prova.witness, rootKey,
-      maxCertificateTimeOffsetMs: Number.MAX_SAFE_INTEGER,
+      maxCertificateTimeOffsetMs: archivio ? Number.MAX_SAFE_INTEGER : FRESCHEZZA_MS,
     });
-  } catch (err) { fail("firma della rete o witness non validi: " + (err?.message ?? err)); }
+  } catch (err) {
+    const msg = err?.message ?? String(err);
+    if (/too far in the (past|future)/.test(msg)) {
+      fail("firma della rete fuori dai 5 minuti dall'ora di questo computer (risposta non recente o orologio sbagliato): " + msg);
+    }
+    fail("firma della rete o witness non validi: " + msg);
+  }
   if (!uint8Equals(leggi(tree, [utf8("eventi"), be64(e.id)], `evento ${e.id}`), h)) {
     fail("l'evento non corrisponde a quello firmato dalla rete");
   }
@@ -47,7 +55,7 @@ export async function verificaProva(prova, { canisterId, rootKey }) {
     certificate: prova.certificato, rootKey, principal: { canisterId }, disableTimeVerification: true,
   });
   const ns = lebDecode(new PipeArrayBuffer(lookupResultToBuffer(cert.lookup_path(["time"]))));
-  return { evento: e, entryHash: h, firmataIl: new Date(Number(ns / 1_000_000n)), lunghezza };
+  return { evento: e, entryHash: h, firmataIl: new Date(Number(ns / 1_000_000n)), lunghezza, archivio };
 }
 
 // Verifica di un documento rispetto alla sua ricevuta NTC1.

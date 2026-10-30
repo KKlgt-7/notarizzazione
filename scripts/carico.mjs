@@ -44,8 +44,17 @@ const idlFactory = ({ IDL }) => {
 
 const canisterId = Principal.fromText(opt("--canister", null) ??
   execFileSync("icp", ["canister", "status", "notarizzazione", "--id-only"], { encoding: "utf8" }).trim());
+// Root key della rete locale da `icp network status`, mai scaricata dal replica. Letta una volta sola.
+let chiaveLocale;
+function rootKeyLocale() {
+  if (chiaveLocale) return chiaveLocale;
+  const trova = (o, k) => { if (o && typeof o === "object") { if (k in o) return o[k]; for (const v of Object.values(o)) { const r = trova(v, k); if (r) return r; } } return null; };
+  const rk = trova(JSON.parse(execFileSync("icp", ["network", "status", "--json"], { encoding: "utf8" })), "root_key");
+  if (!rk) { console.error("root key locale non trovata"); process.exit(1); }
+  return (chiaveLocale = Uint8Array.from(Buffer.from(rk, "hex")));
+}
 const attore = async (identity) => {
-  const agent = await HttpAgent.create({ host: HOST, identity, shouldFetchRootKey: true });
+  const agent = await HttpAgent.create({ host: HOST, identity, rootKey: rootKeyLocale() });
   return Actor.createActor(idlFactory, { agent, canisterId });
 };
 const perc = (a, p) => a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p))] : 0;

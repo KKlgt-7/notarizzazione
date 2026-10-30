@@ -5,7 +5,9 @@
 // Uso:
 //   node scripts/verifica.mjs [--rete ic] [--canister <id|nome>]            catena completa + testa certificata
 //   node scripts/verifica.mjs [--rete ic] [--canister <id|nome>] --evento N  prova del solo evento N
-//   --archivio   non rifiuta certificati vecchi (prove conservate): ne riporta la data
+//   --archivio   non rifiuta certificati vecchi (prove conservate): prima dell'esito stampa
+//                "MODALITÀ ARCHIVIO: freschezza non controllata, certificato del <data>"
+// Rete locale: root key sempre da `icp network status --json`, mai scaricata dal replica.
 //
 // Albero certificato del canister (radice = certified_data):
 //   ["eventi", be64(id)] -> entryHash   ["testa"] -> testa   ["lunghezza"] -> be64(n)
@@ -88,14 +90,11 @@ if (MAINNET) {
   agent = await HttpAgent.create({ host: "https://icp-api.io" });
   rootKey = agent.rootKey; // chiave radice IC integrata nella libreria, mai scaricata
 } else {
-  agent = await HttpAgent.create({ host: process.env.ICP_HOST ?? "http://localhost:8000", shouldFetchRootKey: true });
-  rootKey = agent.rootKey;
-  if (!rootKey) {
-    const st = JSON.parse(execFileSync("icp", ["network", "status", "--json"], { encoding: "utf8" }));
-    const rk = trova(st, "root_key");
-    if (!rk) fail("root key locale non trovata");
-    rootKey = Uint8Array.from(Buffer.from(rk, "hex"));
-  }
+  const st = JSON.parse(execFileSync("icp", ["network", "status", "--json"], { encoding: "utf8" }));
+  const rk = trova(st, "root_key");
+  if (!rk) fail("root key locale non trovata");
+  rootKey = Uint8Array.from(Buffer.from(rk, "hex"));
+  agent = await HttpAgent.create({ host: process.env.ICP_HOST ?? "http://localhost:8000", rootKey });
 }
 const actor = Actor.createActor(idlFactory, { agent, canisterId: principal });
 
@@ -129,6 +128,7 @@ function leggi(tree, path, cosa) {
 }
 
 const dove = `canister ${canisterId}${MAINNET ? ", mainnet" : ", locale"}`;
+const avvisoArchivio = (data) => { if (ARCHIVIO) console.log(`MODALITÀ ARCHIVIO: freschezza non controllata, certificato del ${data}`); };
 
 if (EVENTO !== undefined) {
   // Prova di un singolo evento: non serve scaricare la catena.
@@ -143,6 +143,7 @@ if (EVENTO !== undefined) {
   const certificato_h = leggi(tree, [utf8("eventi"), be64(id)], `evento ${id}`);
   if (!uint8Equals(certificato_h, h)) fail("l'evento non corrisponde a quello certificato");
   const n = Buffer.from(leggi(tree, [utf8("lunghezza")], "lunghezza")).readBigUInt64BE();
+  avvisoArchivio(data);
   console.log(`PROVA EVENTO OK: evento ${id} (${"registrata" in e.tipo ? "registrata" : "revocata"}, impronta ${e.impronta})`);
   console.log(`  entryHash ${hex(h)}`);
   console.log(`  certificato dalla subnet il ${data}, catena di ${n} eventi (${dove})`);
@@ -174,4 +175,5 @@ console.log(`CATENA OK: ${n} eventi, testa ${hex(prev)}`);
 const { tree, data } = await albero(testa.certificato, testa.witness);
 if (!uint8Equals(leggi(tree, [utf8("testa")], "testa"), prev)) fail("la testa ricalcolata non e' quella certificata (backfill completato?)");
 if (!uint8Equals(leggi(tree, [utf8("lunghezza")], "lunghezza"), be64(n))) fail("la lunghezza certificata non corrisponde");
+avvisoArchivio(data);
 console.log(`CERTIFICATO OK: testa e lunghezza firmate dalla subnet il ${data} (${dove})`);

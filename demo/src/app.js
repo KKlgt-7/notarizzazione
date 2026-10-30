@@ -608,6 +608,7 @@ function disegnaFascicolo() {
       el("p", { text: "CSV per l'audit: un'evidenza per riga, senza sali. Ogni riga si verifica anche da terminale con:" }),
       el("p", {}, el("code", { text: `node scripts/verifica.mjs --canister ${REGISTRO_ID} --evento <numero>` })),
       el("p", { text: "JSON di conservazione: ricevute con i sali e prova di ogni evento firmata dalla rete, verificabile anche senza collegamento al registro." }),
+      el("p", {}, el("strong", { text: "Attenzione: " }), F.AVVISO_ROOT_KEY_LOCALE),
       el("div", { class: "azioni" }, csv, json),
       avviso),
     ...aree, // replaceChildren non appiattisce gli array

@@ -56,9 +56,11 @@ if (cmd === "esporta") {
   const MAINNET = opt("--rete") === "ic";
   const out = opt("--out"); if (!out) fail("manca --out");
   const canisterId = Principal.fromText(opt("--canister") ?? fail("manca --canister"));
+  // Rete locale: root key da `icp network status`, mai scaricata dal replica.
+  const chiaveLocale = MAINNET ? null : rootKeyLocale();
   const agent = MAINNET
     ? await HttpAgent.create({ host: "https://icp-api.io" })
-    : await HttpAgent.create({ host: process.env.ICP_HOST ?? "http://localhost:8000", shouldFetchRootKey: true });
+    : await HttpAgent.create({ host: process.env.ICP_HOST ?? "http://localhost:8000", rootKey: chiaveLocale });
   const actor = Actor.createActor(idlFactory, { agent, canisterId });
   const testa = await actor.testa_certificata();
   if (!testa.certificato.length) fail("nessun certificato");
@@ -84,7 +86,7 @@ if (cmd === "esporta") {
     formato: FORMATO, rete: MAINNET ? "mainnet" : "locale", canisterId: canisterId.toText(),
     esportatoIl: new Date().toISOString(), lunghezza: n.toString(), testa: hex(prev),
     certificato: hex(Uint8Array.from(testa.certificato[0])), witness: hex(Uint8Array.from(testa.witness)),
-    ...(MAINNET ? {} : { rootKeyLocale: hex(agent.rootKey ?? rootKeyLocale()) }),
+    ...(MAINNET ? {} : { rootKeyLocale: hex(chiaveLocale) }),
     eventi,
   };
   writeFileSync(out, JSON.stringify(file, null, 1));

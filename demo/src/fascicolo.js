@@ -175,6 +175,9 @@ export function esportaCSV(stato, cliente) {
 // JSON completo: ricevute NTC1 (CON il sale) e prova di ogni evento (firma della rete + witness).
 // Si riverifica offline con verificaFascicolo. Il nome del cliente non viene esportato.
 export const FORMATO_JSON = "cybervault-fascicolo-demo-1";
+// Rete locale: la root key sta nel fascicolo stesso, quindi la verifica offline non e' indipendente.
+export const AVVISO_ROOT_KEY_LOCALE = "Rete locale: la chiave della rete usata per la verifica viene dal file stesso, " +
+  "quindi questa verifica NON è una prova indipendente (controlla solo la coerenza interna del fascicolo).";
 export function esportaJSON(stato, cliente, { canister, rootKey, prove }) {
   const c = stato.clienti.find((x) => x.codice === cliente);
   const v = versioni(stato);
@@ -184,6 +187,7 @@ export function esportaJSON(stato, cliente, { canister, rootKey, prove }) {
     rete: "locale",
     canister,
     rootKeyLocale: hex(rootKey),
+    avvisoVerifica: AVVISO_ROOT_KEY_LOCALE,
     esportatoIl: new Date().toISOString(),
     cliente: { codice: cliente, tipo: c?.tipo },
     evidenze: evidenzeDi(stato, cliente).map((e) => {
@@ -206,8 +210,10 @@ export function esportaJSON(stato, cliente, { canister, rootKey, prove }) {
   return jsonConInteri(file);
 }
 
-// Verifica offline di un fascicolo JSON. Rete locale: la root key viene dal file (vale solo per
-// prove); sulla rete pubblica andra' usata la chiave radice integrata nella libreria.
+// Verifica offline di un fascicolo JSON, in modalita' archivio (le prove conservate invecchiano).
+// Rete locale: la root key viene dal file, quindi non e' una prova indipendente (AVVISO_ROOT_KEY_LOCALE);
+// sulla rete pubblica andra' usata la chiave radice integrata nella libreria.
+// Restituisce { esiti, avviso }.
 export async function verificaFascicolo(testo) {
   const f = JSON.parse(testo.replace(/("(?:timestamp_ns|timestamp|id|rif)"\s*:\s*)(-?\d+)/g, '$1"$2"'));
   if (f.formato !== FORMATO_JSON) throw new Error("formato del fascicolo sconosciuto");
@@ -225,11 +231,11 @@ export async function verificaFascicolo(testo) {
       certificato: e.prova.certificato ? unhex(e.prova.certificato) : null,
       witness: unhex(e.prova.witness),
     };
-    const p = await verificaProva(prova, { canisterId, rootKey });
+    const p = await verificaProva(prova, { canisterId, rootKey, archivio: true });
     if (String(p.evento.id) !== String(e.ricevuta.id) || p.evento.impronta !== e.ricevuta.impronta || hex(p.entryHash) !== e.ricevuta.entryHash) {
       throw new Error(`la ricevuta dell'evento ${e.ricevuta.id} non corrisponde alla prova`);
     }
     esiti.push({ id: p.evento.id, firmataIl: p.firmataIl });
   }
-  return esiti;
+  return { esiti, avviso: AVVISO_ROOT_KEY_LOCALE };
 }
