@@ -9,7 +9,7 @@
 // Non usa identita' di icp-cli: registra con la chiave di test, legge come il browser.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CanisterStatus } from "@icp-sdk/core/agent";
@@ -186,17 +186,35 @@ await controllo("ricevuta: invariata senza campi nuovi, campi facoltativi in cod
   assert(letta.timestamp_ns === 1761400000000000001n && letta.versione_documento === 2, "ricevuta con campi nuovi non riletta");
 });
 
-await controllo("azzera: toglie il fascicolo, lascia identita' e tema", async () => {
+await controllo("azzera: toglie il fascicolo, lascia sessione e tema", async () => {
   const m = new Map();
   const memoria = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
-  m.set("cybervault-demo:identita-prova", "[\"chiave\"]");
+  m.set("ic-session-state", "principal|scadenza"); // stato della sessione di @icp-sdk/auth (slots.js)
   m.set("cybervault-demo:tema", "dark");
   const st = F.statoVuoto();
   F.aggiungiCliente(st, { nome: "D", tipo: "importante" });
   assert(F.salva(memoria, st) && F.carica(memoria).clienti.length === 1, "fascicolo non salvato");
   assert(F.azzera(memoria), "azzera non riuscito");
   assert(F.carica(memoria).clienti.length === 0, "fascicolo ancora presente");
-  assert(m.get("cybervault-demo:identita-prova") === "[\"chiave\"]" && m.get("cybervault-demo:tema") === "dark", "identita' o tema cancellati");
+  assert(m.get("ic-session-state") === "principal|scadenza" && m.get("cybervault-demo:tema") === "dark", "sessione o tema cancellati");
+});
+
+await controllo("nessuna chiave privata nella demo: accesso con Internet Identity (id.ai)", async () => {
+  const cartella = join(RADICE, "demo", "src");
+  for (const f of readdirSync(cartella).filter((x) => x.endsWith(".js"))) {
+    assert(!readFileSync(join(cartella, f), "utf8").includes("Ed25519KeyIdentity"), `${f} usa ancora Ed25519KeyIdentity`);
+  }
+  const identita = readFileSync(join(cartella, "identita.js"), "utf8").replace(/^\s*\/\/.*$/gm, ""); // solo codice (righe di commento; gli URL restano)
+  assert(/import \{[^}]*\bAuthClient\b[^}]*\} from "@icp-sdk\/auth\/client"/.test(identita), "identita.js non importa AuthClient da @icp-sdk/auth/client");
+  assert(identita.includes('new AuthClient({ agentOptions: { host: HOST_II } })') && identita.includes('const HOST_II = "https://icp-api.io"'),
+    "AuthClient: attesa solo agentOptions.host = https://icp-api.io (II di mainnet, id.ai)");
+  assert(!/identityProvider\s*:/.test(identita), "identita.js imposta identityProvider: deve restare https://id.ai/authorize");
+});
+
+await controllo("@icp-sdk/auth installata 11.0.0, uguale a package.json", async () => {
+  const dichiarata = JSON.parse(readFileSync(join(RADICE, "package.json"), "utf8")).dependencies?.["@icp-sdk/auth"];
+  const installata = JSON.parse(readFileSync(join(RADICE, "node_modules", "@icp-sdk", "auth", "package.json"), "utf8")).version;
+  assert(dichiarata === "11.0.0" && installata === "11.0.0", `package.json ${dichiarata}, node_modules ${installata}`);
 });
 
 // Rapporto di contrasto WCAG 2.x tra due colori #RRGGBB.
@@ -255,10 +273,13 @@ await controllo("_headers di sito-demo: stessi header di sicurezza del vecchio c
   const csp = vecchio.match(/"Content-Security-Policy":\s*"([^"]+)"/)?.[1];
   const pp = vecchio.match(/"Permissions-Policy":\s*"([^"]+)"/)?.[1];
   assert(csp && pp, "CSP o Permissions-Policy non trovate in .ic-assets.json5");
+  assert(csp.includes("connect-src 'self';"), "connect-src del vecchio canister cambiato: il confronto va rivisto");
   // Blocco /* : header di .ic-assets.json5 piu' quelli aggiunti da security_policy "hardened".
   const blocco = intestazioni.split(/^\/\*\s*$/m)[1]?.split(/^\s*$/m)[0] ?? "";
   for (const riga of [
-    `Content-Security-Policy: ${csp}`, `Permissions-Policy: ${pp}`, "X-Frame-Options: DENY",
+    // Unica differenza dal vecchio canister: connect-src aggiunge https://icp-api.io (delega di Internet Identity).
+    `Content-Security-Policy: ${csp.replace("connect-src 'self';", "connect-src 'self' https://icp-api.io;")}`,
+    `Permissions-Policy: ${pp}`, "X-Frame-Options: DENY",
     "X-Content-Type-Options: nosniff", "Referrer-Policy: same-origin",
     "Strict-Transport-Security: max-age=31536000; includeSubDomains", "X-XSS-Protection: 1; mode=block",
   ]) assert(blocco.split("\n").some((r) => r.trim() === riga), `manca nel blocco /*: ${riga}`);

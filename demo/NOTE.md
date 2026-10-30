@@ -23,9 +23,10 @@ Prerequisiti: `icp` 1.7.0, `mops`, `ic-wasm`, Node 22, `npm install` gia' fatto 
    quel Wasm e pubblica l'interfaccia con `icp deploy sito-demo` (canister static-site). Alla fine stampa
    l'indirizzo con il nome, `http://sito-demo.local.localhost:8000/`, e l'ID del canister. Usa sempre
    l'indirizzo con il nome: se la rete ricrea il canister con un altro ID, l'origine non cambia (conta per
-   le chiavi del browser e, in futuro, per il principal di Internet Identity).
+   il principal di Internet Identity, che dipende dall'origine).
 
-3. Apri l'indirizzo. In alto c'e' il principal dell'identita' di prova del browser: abilitalo a registrare con
+3. Apri `http://sito-demo.local.localhost:8000/` e premi "Accedi con Internet Identity" (si apre `id.ai`, l'II di
+   mainnet, anche in locale). In alto compare il principal II di questa origine: abilitalo a registrare con
 
        icp canister call <id-registro> autorizza '(principal "<principal>")' -n local --identity demo-locale
 
@@ -91,7 +92,24 @@ registro demo; il fascicolo e le ricevute vecchie del browser non sono piu' veri
 - Tema chiaro/scuro: segue il sistema; la scelta del pulsante resta in `localStorage` (`cybervault-demo:tema`),
   applicata da `public/tema.js` prima del disegno (la CSP vieta gli script inline). Contrasti >= 4,5:1 controllati
   da `test_demo.mjs`.
-- "Azzera demo" (piè di pagina): cancella solo `cybervault-demo:fascicolo`; identità di prova e tema restano.
+- "Azzera demo" (piè di pagina): cancella solo `cybervault-demo:fascicolo`; sessione Internet Identity e tema restano.
+- Accesso: Internet Identity con `@icp-sdk/auth` 11.0.0 (`demo/src/identita.js`): `new AuthClient` senza
+  `identityProvider`, cioè `https://id.ai/authorize` e il canister II di mainnet `rdmx6-jaaaa-aaaaa-aaadq-cai`; la
+  rete locale (icp-cli >= 0.2.4) accetta le deleghe di id.ai, quindi niente `ii: true` in icp.yaml.
+  Unica opzione: `agentOptions: { host: "https://icp-api.io" }`, l'host di mainnet dell'agent. Serve perche' le
+  chiamate di creazione e revoca della delega (`/api/v4/canister/rdmx6-…/call`) vanno al canister II di mainnet:
+  senza host l'agent, su una pagina `*.localhost`, le mandava a `http://localhost:8000`, dove rdmx6 non esiste
+  (404) e che la CSP bloccava. Root key per quelle chiamate: quella di mainnet integrata nell'agent (nessun fetch).
+  Per lo stesso motivo `connect-src` in `_headers` e' `'self' https://icp-api.io`: `'self'` per il registro locale
+  (le chiamate al registro restano su `location.origin`), `https://icp-api.io` solo per la delega di II. Il
+  controllo in `test_demo.mjs` accetta solo questa differenza dalla CSP del vecchio canister.
+  Senza accesso il registro si chiama in modo anonimo (verifiche ed esportazioni);
+  per registrare serve l'accesso e l'abilitazione (`autorizza`). Credenziali in IndexedDB, stato della sessione in
+  `localStorage` (`ic-session-state`): nessuna chiave privata nel `localStorage`. La vecchia chiave di prova
+  (`cybervault-demo:identita-prova`) viene cancellata all'avvio. Gli errori di accesso e di collegamento sono
+  anche nella console del browser, con il testo originale.
+  Provato nel browser (rete locale): accesso con id.ai, `autorizza` del principal II, registrazione, "Verifica
+  superata", sessione mantenuta dopo il ricaricamento, "Esci" e verifica senza accesso, console senza errori.
 - Metodi del canister usati: `registra_impronta`, `sono_autorizzato`, `verifica_impronta`, `prova_evento`,
   `evento`, `totale_documenti`; `autorizza` / `revoca_autorizzazione` solo da terminale.
 
@@ -103,13 +121,13 @@ Plex inclusi), `demo/avvia.sh`, `scripts/test_demo.mjs`.
 
 - Canister di demo separati anche li': un registro demo e un canister static-site dedicati, mai il registro di
   produzione, con un controller dedicato alla demo (non cybervault-prod).
-- Accesso: Internet Identity al posto della chiave di prova del browser (`demo/src/identita.js` e' l'unico modulo
-  da sostituire) + elenco di principal ammessi con `autorizza`, gestito dal controller.
+- Accesso: Internet Identity fatto (in locale con l'II di mainnet, delega via `https://icp-api.io`); resta
+  l'elenco dei principal ammessi con `autorizza`, gestito dal controller.
 - Limiti gia' nel canister: 100 nuove registrazioni ogni 24 ore per principal, 1000 per principal, 50000 in
   totale. Non esistono un tetto giornaliero globale ne' limiti configurabili: richiederebbero una modifica di
   `src/main.mo` (da decidere a parte).
 - Da cambiare per la rete pubblica: root key integrata nella libreria (non dal file nel fascicolo JSON),
-  `connect-src` della CSP, `host` dell'agent (oggi `location.origin`: senza, su `*.localhost` l'agent chiama
+  `connect-src` della CSP (oggi `'self' https://icp-api.io`), `host` dell'agent del registro (oggi `location.origin`: senza, su `*.localhost` l'agent chiama
   `http://localhost:8000`, bloccato dalla CSP; `icp.net` non e' tra gli host che riconosce), blocco "solo locale"
   della build, hash dei contenuti con `state_hash` (vedi skill static-site).
 

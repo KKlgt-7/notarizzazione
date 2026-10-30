@@ -3,7 +3,7 @@
 import { safeGetCanisterEnv } from "@icp-sdk/core/agent/canister-env";
 import { Principal } from "@icp-sdk/core/principal";
 import * as F from "./fascicolo.js";
-import { identitaDiProva } from "./identita.js";
+import { accedi, creaAccesso, esci, identitaAttuale, rimuoviChiaveVecchia } from "./identita.js";
 import { MAX_BYTE, improntaNTC1, jsonConInteri, leggiRicevuta, nuovoSale, ricevutaNTC1 } from "./impronta.js";
 import { creaRegistro } from "./rete.js";
 import { catenaAttorno, verificaDocumento } from "./verifica.js";
@@ -20,10 +20,11 @@ const ui = {
   cliente: null,
   registro: null,
   rootKey: null,
-  principal: null,
-  persistente: true,
+  accesso: null,       // AuthClient di Internet Identity
+  principal: null,     // principal II, null senza accesso
   autorizzato: false,
   errore: null,
+  erroreAccesso: null, // ultimo accesso non completato
   registrazione: null, // esito dell'ultima registrazione
   verifica: null,      // esito dell'ultima verifica
   bozza: null,         // scelta in Misure non ancora registrata: { cliente, misura, file, tipo, data }
@@ -84,7 +85,7 @@ function messaggioErrore(err) {
   if (/could not be read|NotReadableError/i.test(m)) return ERRORI_BROWSER.NotReadableError;
   if (/could not be found/i.test(m)) return ERRORI_BROWSER.NotFoundError;
   if (/out of memory|allocation failed|Array buffer allocation/i.test(m)) return "Memoria insufficiente per leggere il file nel browser.";
-  if (m.includes("Non autorizzato a registrare")) return "Questa identità di prova non è ancora abilitata a registrare.";
+  if (m.includes("Non autorizzato a registrare")) return "Questa identità non è ancora abilitata a registrare.";
   if (m.includes("Limite giornaliero")) return "Limite giornaliero di registrazioni raggiunto per questa identità: riprova domani.";
   if (/fetch|network|Failed to/i.test(m)) return "Registro non raggiungibile: controlla che la rete locale sia attiva.";
   return m;
@@ -126,7 +127,7 @@ function disegnaAzzera(aperta = false) {
   box.replaceChildren(el("div", { class: "conferma", role: "group", "aria-labelledby": "titolo-azzera" },
     el("p", { id: "titolo-azzera" }, el("strong", { text: "Azzerare la demo in questo browser?" })),
     el("p", { text: "Le registrazioni già fatte restano nel registro: si azzera solo il fascicolo di questo browser." }),
-    el("p", { text: "Si cancellano clienti, evidenze e ricevute salvate qui. Le ricevute già scaricate restano nei tuoi file; l'identità di prova resta la stessa e resta abilitata." }),
+    el("p", { text: "Si cancellano clienti, evidenze e ricevute salvate qui. Le ricevute già scaricate restano nei tuoi file; l'accesso con Internet Identity resta com'è." }),
     el("div", { class: "azioni" },
       el("button", {
         type: "button", class: "pericolo", text: "Sì, azzera la demo",
@@ -177,25 +178,78 @@ function disegnaIdentita() {
       catch { copia.textContent = "Copia non riuscita: selezionalo a mano"; }
     },
   });
+  const registro = el("p", { class: "aiuto" }, "Registro demo: ", el("span", { class: "mono", text: REGISTRO_ID }));
+  const nonCompletato = ui.erroreAccesso
+    ? el("p", { class: "aiuto", role: "alert", text: `Accesso non completato: ${ui.erroreAccesso}` }) : "";
+  if (!ui.principal) {
+    const entra = el("button", {
+      type: "button", class: "primario", text: "Accedi con Internet Identity", disabled: !ui.accesso,
+      // accedi() come prima istruzione, senza await prima: il popup deve partire dal clic (Safari).
+      onclick: () => {
+        accedi(ui.accesso).then(() => { ui.erroreAccesso = null; return collegaIdentita(); }, (err) => {
+          if (err?.name === "SupersededError") return; // un accesso o un'uscita piu' recente ha preso il suo posto
+          console.error("Accesso con Internet Identity non completato:", err);
+          ui.erroreAccesso = String(err?.message ?? err); // testo originale: serve per capire cosa e' fallito
+          disegnaIdentita();
+        });
+      },
+    });
+    box.replaceChildren(
+      el("p", { text: "Accedi con Internet Identity per registrare evidenze. Le verifiche funzionano anche senza accesso." }),
+      nonCompletato, registro, el("div", { class: "azioni" }, entra));
+    return;
+  }
   const ricontrolla = el("button", { type: "button", class: "secondario", text: "Ricontrolla", onclick: aggiornaAutorizzazione });
+  const esciBtn = el("button", {
+    type: "button", class: "secondario", text: "Esci",
+    onclick: async () => {
+      esciBtn.disabled = true;
+      try { await esci(ui.accesso); } catch (err) { console.error("Uscita non riuscita:", err); }
+      await collegaIdentita();
+    },
+  });
   box.replaceChildren(
-    el("p", {}, "Identità di prova (solo locale): ", el("span", { class: "mono", text: ui.principal })),
+    el("p", {}, "Internet Identity: ", el("span", { class: "mono", text: ui.principal })),
     el("p", {},
       ui.autorizzato
         ? el("span", { class: "stato ok", text: "Abilitata a registrare" })
         : el("span", { class: "stato manca", text: "Non ancora abilitata a registrare" }),
       ui.autorizzato ? "" : " L'amministratore della demo deve autorizzare questo principal. Le verifiche funzionano comunque."),
-    ui.persistente ? "" : el("p", { class: "aiuto", text: "Questo browser non conserva la chiave: ricaricando la pagina cambierà identità." }),
-    el("p", { class: "aiuto" }, "Registro demo: ", el("span", { class: "mono", text: REGISTRO_ID })),
-    el("div", { class: "azioni" }, copia, ui.autorizzato ? "" : ricontrolla),
+    registro,
+    el("div", { class: "azioni" }, copia, ui.autorizzato ? "" : ricontrolla, esciBtn),
   );
 }
 
 async function aggiornaAutorizzazione() {
   try { ui.autorizzato = await ui.registro.sonoAutorizzato(); ui.errore = null; }
-  catch (err) { ui.errore = messaggioErrore(err); }
+  catch (err) { console.error("Controllo dell'abilitazione non riuscito:", err); ui.errore = messaggioErrore(err); }
   disegnaIdentita();
   ridisegna();
+}
+
+// Allinea registro e intestazione alla sessione Internet Identity: all'avvio, dopo accesso o uscita,
+// e a ogni cambio di stato (anche da un'altra scheda). Senza accesso il registro e' anonimo: solo verifiche.
+let giro = 0; // scarta i risultati di un allineamento superato da uno piu' recente
+async function collegaIdentita() {
+  const mio = ++giro;
+  try {
+    const identita = await identitaAttuale(ui.accesso);
+    const principal = identita?.getPrincipal();
+    if (principal?.isAnonymous()) throw new Error("Internet Identity ha restituito il principal anonimo (2vxsx-fae): accesso non riuscito");
+    const registro = await creaRegistro({
+      host: location.origin, canisterId: Principal.fromText(REGISTRO_ID), rootKey: ui.rootKey, identity: identita ?? undefined,
+    });
+    if (mio !== giro) return;
+    Object.assign(ui, { registro, principal: principal?.toText() ?? null, autorizzato: false, errore: null });
+  } catch (err) {
+    if (mio !== giro) return;
+    console.error("Collegamento al registro non riuscito:", err);
+    ui.errore = messaggioErrore(err);
+    disegnaIdentita();
+    return;
+  }
+  if (ui.principal) await aggiornaAutorizzazione();
+  else { disegnaIdentita(); ridisegna(); }
 }
 
 // ---------- Clienti ----------
@@ -333,7 +387,7 @@ function disegnaMisure() {
     el("label", { for: "file-evidenza", text: "Documento di evidenza" }), file, notaBozza, notaVersione,
     el("p", { class: "aiuto", text: `Il file non viene caricato: il browser ne calcola l'impronta SHA-256 con un sale casuale e invia solo quella. Massimo ${MAX_BYTE / 1024 / 1024} MB. Se registri di nuovo lo stesso nome di file per la stessa misura, diventa una nuova versione.` })),
   invia,
-  ui.autorizzato ? "" : el("p", { class: "aiuto", text: "Per registrare serve un'identità abilitata (vedi in alto)." }),
+  ui.autorizzato ? "" : el("p", { class: "aiuto", text: "Per registrare accedi con Internet Identity e fatti abilitare (vedi in alto)." }),
   esito);
   if (ui.registrazione?.cliente === c.codice) esito.append(ui.registrazione.nodo);
 
@@ -628,13 +682,10 @@ async function avvia() {
     return;
   }
   ui.rootKey = env.IC_ROOT_KEY;
-  const { identita, persistente } = identitaDiProva(memoria);
-  ui.principal = identita.getPrincipal().toText();
-  ui.persistente = persistente;
-  try {
-    ui.registro = await creaRegistro({ host: location.origin, canisterId: Principal.fromText(REGISTRO_ID), rootKey: ui.rootKey, identity: identita });
-  } catch (err) { ui.errore = messaggioErrore(err); disegnaIdentita(); return; }
-  await aggiornaAutorizzazione();
+  rimuoviChiaveVecchia(memoria);
+  ui.accesso = creaAccesso();
+  ui.accesso.subscribe(() => { collegaIdentita(); });
+  await collegaIdentita();
 }
 
 avvia();

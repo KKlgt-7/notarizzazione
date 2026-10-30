@@ -75,7 +75,7 @@ export function salva(memoria, stato) {
   try { memoria.setItem(CHIAVE, JSON.stringify(stato)); return true; } catch { return false; }
 }
 
-// Azzera solo il fascicolo di questo browser: l'identita' di prova e il tema restano.
+// Azzera solo il fascicolo di questo browser: l'accesso con Internet Identity e il tema restano.
 export function azzera(memoria) {
   try { memoria.removeItem(CHIAVE); return true; } catch { return false; }
 }

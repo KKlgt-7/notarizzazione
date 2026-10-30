@@ -20,6 +20,7 @@
   "homepage": "https://github.com/KKlgt-7/notarizzazione#readme",
   "dependencies": {
     "@dfinity/certificate-verification": "^4.0.0",
+    "@icp-sdk/auth": "11.0.0",
     "@icp-sdk/core": "^6.1.1"
   },
   "devDependencies": {

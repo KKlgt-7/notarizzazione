@@ -1,9 +1,10 @@
 # Intestazioni del canister static-site della demo (SOLO rete locale).
 # Stessi header di sicurezza del vecchio asset canister: CSP e Permissions-Policy di .ic-assets.json5,
 # piu' quelli che aggiungeva security_policy "hardened" (static-site non ne aggiunge nessuno da se').
-# connect-src 'self': le chiamate al registro passano dal gateway locale sulla stessa origine.
+# connect-src: 'self' per il registro (gateway locale, stessa origine); https://icp-api.io solo per la creazione
+# e la revoca della delega nel canister Internet Identity di mainnet (agentOptions.host in demo/src/identita.js).
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://icp-api.io; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
