@@ -1,8 +1,8 @@
 // Fascicolo per l'audit: clienti, aree e misure di esempio, evidenze registrate.
 // Tutto resta nel browser (localStorage) e nei file esportati: nel registro va SOLO l'impronta,
-// mai nomi o codici dei clienti, aree o nomi dei file.
+// mai nomi o codici dei clienti, aree, nomi dei file o il responsabile (dato personale).
 import { Principal } from "@icp-sdk/core/principal";
-import { hex, jsonConInteri, unhex } from "./impronta.js";
+import { hex, improntaNTC1, jsonConInteri, nuovoSale, ricevutaNTC1, unhex } from "./impronta.js";
 import { verificaProva } from "./verifica.js";
 
 // Aree e misure di ESEMPIO, non codici ufficiali ACN.
@@ -50,14 +50,48 @@ export const TIPI_DOCUMENTO = {
 };
 export const nomeTipoDocumento = (t) => TIPI_DOCUMENTO[t] ?? "Non indicato";
 
-// Data AAAA-MM-GG valida e non nel futuro (confronto con la data locale di oggi).
-export function dataApprovazioneValida(s, oggi = new Date()) {
+// Date AAAA-MM-GG: le stringhe si confrontano come date.
+const dueCifre = (n) => String(n).padStart(2, "0");
+export const giornoLocale = (oggi = new Date()) => `${oggi.getFullYear()}-${dueCifre(oggi.getMonth() + 1)}-${dueCifre(oggi.getDate())}`;
+function dataValida(s) {
   if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
   const [a, m, g] = s.split("-").map(Number);
   const d = new Date(Date.UTC(a, m - 1, g));
-  if (d.getUTCFullYear() !== a || d.getUTCMonth() !== m - 1 || d.getUTCDate() !== g) return false;
-  const limite = `${oggi.getFullYear()}-${String(oggi.getMonth() + 1).padStart(2, "0")}-${String(oggi.getDate()).padStart(2, "0")}`;
-  return s <= limite;
+  return d.getUTCFullYear() === a && d.getUTCMonth() === m - 1 && d.getUTCDate() === g;
+}
+function piuGiorni(s, n) {
+  const [a, m, g] = s.split("-").map(Number);
+  return new Date(Date.UTC(a, m - 1, g + n)).toISOString().slice(0, 10);
+}
+
+// Data AAAA-MM-GG valida e non nel futuro (confronto con la data locale di oggi).
+export function dataApprovazioneValida(s, oggi = new Date()) {
+  return dataValida(s) && s <= giornoLocale(oggi);
+}
+
+// Responsabile e prossimo riesame: restano nel browser, nella ricevuta e negli export, mai nel registro.
+export const MAX_RESPONSABILE = 80;
+// Stesso giorno tra dodici mesi; il 29 febbraio diventa 28 febbraio.
+export function traDodiciMesi(oggi = new Date()) {
+  const a = oggi.getFullYear() + 1;
+  const m = oggi.getMonth();
+  const g = Math.min(oggi.getDate(), new Date(Date.UTC(a, m + 1, 0)).getUTCDate());
+  return `${a}-${dueCifre(m + 1)}-${dueCifre(g)}`;
+}
+export function controllaRiesame(responsabile, prossimoRiesame, oggi = new Date()) {
+  const r = String(responsabile ?? "").trim();
+  if (r.length > MAX_RESPONSABILE) throw new Error(`il nome del responsabile supera ${MAX_RESPONSABILE} caratteri`);
+  if (!dataValida(prossimoRiesame) || prossimoRiesame < giornoLocale(oggi)) {
+    throw new Error("indica una data valida per il prossimo riesame, non nel passato");
+  }
+  return { responsabile: r || undefined, prossimoRiesame };
+}
+// "scaduto" (prima di oggi), "entro30" (da oggi a oggi + 30 giorni), "ok", null senza data (evidenze vecchie).
+export function statoRiesame(prossimoRiesame, oggi = new Date()) {
+  if (!dataValida(prossimoRiesame)) return null;
+  const g = giornoLocale(oggi);
+  if (prossimoRiesame < g) return "scaduto";
+  return prossimoRiesame <= piuGiorni(g, 30) ? "entro30" : "ok";
 }
 
 const CHIAVE = "cybervault-demo:fascicolo";
@@ -99,15 +133,34 @@ export function controllaTipo(tipoDocumento, approvatoIl) {
 }
 
 // La ricevuta e' salvata in JSON (timestamp_ns come stringa di cifre).
-export function aggiungiEvidenza(stato, { cliente, area, misura, ricevuta, tipoDocumento, approvatoIl }) {
+export function aggiungiEvidenza(stato, { cliente, area, misura, ricevuta, tipoDocumento, approvatoIl, responsabile, prossimoRiesame, oggi }) {
   const t = controllaTipo(tipoDocumento, approvatoIl);
+  const r = controllaRiesame(responsabile, prossimoRiesame, oggi);
   const evidenza = {
     cliente, area, misura, documento: ricevuta.documento, tipoDocumento: t.tipoDocumento,
     ...(t.approvatoIl ? { approvatoIl: t.approvatoIl } : {}),
+    ...(r.responsabile ? { responsabile: r.responsabile } : {}),
+    prossimoRiesame: r.prossimoRiesame,
     ricevuta: { ...ricevuta, timestamp_ns: String(ricevuta.timestamp_ns) },
   };
   stato.evidenze.push(evidenza);
   return evidenza;
+}
+
+// Registrazione completa di un'evidenza. Al registro va SOLO l'impronta: mai nome del file,
+// cliente, tipo, date o responsabile. Tutti i controlli avvengono prima della registrazione.
+export async function registraEvidenza(stato, {
+  registro, canister, cliente, area, misura, documento, contenuto, sale = nuovoSale(),
+  tipoDocumento, approvatoIl, responsabile, prossimoRiesame, oggi,
+}) {
+  const t = controllaTipo(tipoDocumento, approvatoIl);
+  const r = controllaRiesame(responsabile, prossimoRiesame, oggi);
+  const impronta = await improntaNTC1(sale, contenuto);
+  const registrazione = await registro.registra(impronta);
+  const versione = prossimaVersione(stato, { cliente, area, misura, documento });
+  const ricevuta = ricevutaNTC1({ documento, sale, impronta, registrazione, canister, ...t, versioneDocumento: versione, ...r });
+  const evidenza = aggiungiEvidenza(stato, { cliente, area, misura, ricevuta, ...t, ...r, oggi });
+  return { evidenza, ricevuta, registrazione, versione };
 }
 
 export const evidenzeDi = (stato, cliente) => stato.evidenze.filter((e) => e.cliente === cliente);
@@ -140,12 +193,21 @@ export function documentiDi(evidenze) {
   return [...g.values()].map((v) => ({ documento: v.at(-1).documento, versioni: v }));
 }
 
-// Per ogni area: misure con evidenza e misure che mancano (gap da colmare).
-export function riepilogo(stato, cliente) {
+// Per ogni area: misure con evidenza e misure che mancano (gap da colmare), e riesami scaduti o
+// entro 30 giorni. Il riesame conta solo per l'ultima versione di ogni documento; per la misura
+// vale il piu' urgente dei suoi documenti (null se nessuno ha la data).
+const URGENZA = { ok: 0, entro30: 1, scaduto: 2 };
+export function riepilogo(stato, cliente, oggi = new Date()) {
   const ev = evidenzeDi(stato, cliente);
   return AREE.map((a) => {
-    const misure = a.misure.map((m) => ({ misura: m, evidenze: ev.filter((e) => e.area === a.codice && e.misura === m) }));
-    return { ...a, misure, mancanti: misure.filter((m) => m.evidenze.length === 0).length };
+    const misure = a.misure.map((m) => {
+      const evidenze = ev.filter((e) => e.area === a.codice && e.misura === m);
+      const riesami = documentiDi(evidenze).map(({ versioni }) => statoRiesame(versioni.at(-1).prossimoRiesame, oggi)).filter(Boolean);
+      const riesame = riesami.reduce((p, s) => (p && URGENZA[p] >= URGENZA[s] ? p : s), null);
+      return { misura: m, evidenze, riesami, riesame };
+    });
+    const conta = (s) => misure.reduce((n, m) => n + m.riesami.filter((x) => x === s).length, 0);
+    return { ...a, misure, mancanti: misure.filter((m) => m.evidenze.length === 0).length, scaduti: conta("scaduto"), entro30: conta("entro30") };
   });
 }
 
@@ -155,7 +217,7 @@ export const dataUTC = (ns) => new Date(Number(BigInt(ns) / 1_000_000n)).toISOSt
 //   node scripts/verifica.mjs --canister <canister> --evento <evento>
 // Le colonne aggiunte stanno in coda: le precedenti restano al loro posto.
 const COLONNE = ["cliente", "tipo_soggetto", "area", "misura", "documento", "evento", "data_utc", "impronta", "entry_hash", "canister", "formato",
-  "tipo_documento", "approvato_il", "versione_documento"];
+  "tipo_documento", "approvato_il", "versione_documento", "responsabile", "prossimo_riesame"];
 function campo(v) {
   let s = String(v ?? "");
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // niente formule quando si apre in un foglio di calcolo
@@ -167,7 +229,7 @@ export function esportaCSV(stato, cliente) {
   const righe = evidenzeDi(stato, cliente).map((e) => [
     cliente, c?.tipo, nomeArea(e.area), e.misura, e.documento, e.ricevuta.id,
     dataUTC(e.ricevuta.timestamp_ns), e.ricevuta.impronta, e.ricevuta.entryHash, e.ricevuta.canister, e.ricevuta.versione,
-    e.tipoDocumento, e.approvatoIl, `v${v.get(e)}`,
+    e.tipoDocumento, e.approvatoIl, `v${v.get(e)}`, e.responsabile, e.prossimoRiesame,
   ]);
   return [COLONNE, ...righe].map((r) => r.map(campo).join(",")).join("\r\n") + "\r\n";
 }
@@ -195,6 +257,7 @@ export function esportaJSON(stato, cliente, { canister, rootKey, prove }) {
       return {
         area: e.area, misura: e.misura, documento: e.documento,
         tipoDocumento: e.tipoDocumento ?? null, approvatoIl: e.approvatoIl ?? null, versioneDocumento: v.get(e),
+        responsabile: e.responsabile ?? null, prossimoRiesame: e.prossimoRiesame ?? null,
         ricevuta: { ...e.ricevuta, timestamp_ns: BigInt(e.ricevuta.timestamp_ns) },
         prova: p && {
           evento: {

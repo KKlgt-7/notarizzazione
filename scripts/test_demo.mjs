@@ -90,6 +90,9 @@ await controllo("formula NT1 uguale al verificatore", async () => {
   }
 });
 
+// Prossimo riesame predefinito (obbligatorio per ogni nuova evidenza).
+const RIESAME = { prossimoRiesame: F.traDodiciMesi() };
+
 await controllo("CSV del fascicolo senza sali", async () => {
   const stato = F.statoVuoto();
   const c = F.aggiungiCliente(stato, { nome: "Cliente di prova", tipo: "essenziale" });
@@ -101,17 +104,17 @@ await controllo("CSV del fascicolo senza sali", async () => {
       registrazione: { id: BigInt(i), timestamp: 1761400000000000000n + BigInt(i), entryHash: randomBytes(32) }, canister: "aaaaa-aa",
     });
     const tipo = i === 0 ? { tipoDocumento: "strategico", approvatoIl: "2026-03-15" } : { tipoDocumento: "tecnico" };
-    F.aggiungiEvidenza(stato, { cliente: c.codice, area: "governance", misura: F.AREE[0].misure[i], ricevuta, ...tipo });
+    F.aggiungiEvidenza(stato, { cliente: c.codice, area: "governance", misura: F.AREE[0].misure[i], ricevuta, ...tipo, ...RIESAME });
   }
   const csv = F.esportaCSV(stato, c.codice);
   for (const s of sali) assert(!csv.includes(s), "il CSV contiene un sale");
   assert(!csv.includes("Cliente di prova"), "il CSV contiene il nome del cliente");
   const righe = csv.trimEnd().split("\r\n");
   assert(righe.length === 4, `attese 4 righe, trovate ${righe.length}`);
-  assert(righe[0] === "cliente,tipo_soggetto,area,misura,documento,evento,data_utc,impronta,entry_hash,canister,formato,tipo_documento,approvato_il,versione_documento",
+  assert(righe[0] === "cliente,tipo_soggetto,area,misura,documento,evento,data_utc,impronta,entry_hash,canister,formato,tipo_documento,approvato_il,versione_documento,responsabile,prossimo_riesame",
     `intestazione inattesa: ${righe[0]}`);
-  assert(righe[1].endsWith(",NTC1,strategico,2026-03-15,v1"), `tipo/data/versione mancanti: ${righe[1]}`);
-  assert(righe[2].endsWith(",NTC1,tecnico,,v1"), `tipo tecnico inatteso: ${righe[2]}`);
+  assert(righe[1].endsWith(`,NTC1,strategico,2026-03-15,v1,,${RIESAME.prossimoRiesame}`), `tipo/data/versione mancanti: ${righe[1]}`);
+  assert(righe[2].endsWith(`,NTC1,tecnico,,v1,,${RIESAME.prossimoRiesame}`), `tipo tecnico inatteso: ${righe[2]}`);
   assert(righe[2].includes(`"'=HYPERLINK(""x"")"`), "formula non neutralizzata");
   assert(righe[3].includes('"verbale, firmato.pdf"'), "virgola non protetta");
 });
@@ -125,7 +128,7 @@ const ricevutaFinta = (documento, i = 0) => ricevutaNTC1({
 await controllo("JSON del fascicolo: avviso sulla root key presa dal file", async () => {
   const st = F.statoVuoto();
   const c = F.aggiungiCliente(st, { nome: "Cliente di prova", tipo: "importante" });
-  F.aggiungiEvidenza(st, { cliente: c.codice, area: "backup", misura: F.AREE[3].misure[0], ricevuta: ricevutaFinta("piano.pdf"), tipoDocumento: "tecnico" });
+  F.aggiungiEvidenza(st, { cliente: c.codice, area: "backup", misura: F.AREE[3].misure[0], ricevuta: ricevutaFinta("piano.pdf"), tipoDocumento: "tecnico", ...RIESAME });
   const f = JSON.parse(F.esportaJSON(st, c.codice, { canister: "aaaaa-aa", rootKey: randomBytes(32), prove: new Map() }));
   assert(f.avvisoVerifica === F.AVVISO_ROOT_KEY_LOCALE, "manca avvisoVerifica nel JSON esportato");
   assert(/NON è una prova indipendente/.test(F.AVVISO_ROOT_KEY_LOCALE), "testo dell'avviso inatteso");
@@ -136,7 +139,7 @@ await controllo("versioni dello stesso documento (v1, v2, v3)", async () => {
   const a = F.aggiungiCliente(st, { nome: "A", tipo: "importante" }).codice;
   const b = F.aggiungiCliente(st, { nome: "B", tipo: "importante" }).codice;
   const [m0, m1] = F.AREE[1].misure;
-  const ev = (cliente, misura, documento, i) => F.aggiungiEvidenza(st, { cliente, area: "rischio", misura, ricevuta: ricevutaFinta(documento, i), tipoDocumento: "tecnico" });
+  const ev = (cliente, misura, documento, i) => F.aggiungiEvidenza(st, { cliente, area: "rischio", misura, ricevuta: ricevutaFinta(documento, i), tipoDocumento: "tecnico", ...RIESAME });
   assert(F.prossimaVersione(st, { cliente: a, area: "rischio", misura: m0, documento: "analisi.pdf" }) === 1, "prima versione non v1");
   const e1 = ev(a, m0, "analisi.pdf", 1);
   const altraMisura = ev(a, m1, "analisi.pdf", 2);
@@ -150,13 +153,13 @@ await controllo("versioni dello stesso documento (v1, v2, v3)", async () => {
   assert(visto === "1,2,3,1,1,1", `versioni ${visto}, attese 1,2,3,1,1,1`);
   const gruppi = F.documentiDi(F.evidenzeDi(st, a).filter((e) => e.misura === m0));
   assert(gruppi.length === 2 && gruppi[0].versioni.length === 3 && gruppi[0].versioni.at(-1) === e3, "raggruppamento per documento errato");
-  assert(F.esportaCSV(st, a).includes(",tecnico,,v3\r\n"), "versione v3 assente dal CSV");
+  assert(F.esportaCSV(st, a).includes(`,tecnico,,v3,,${RIESAME.prossimoRiesame}\r\n`), "versione v3 assente dal CSV");
 });
 
 await controllo("tipo di documento e data di approvazione", async () => {
   const st = F.statoVuoto();
   const c = F.aggiungiCliente(st, { nome: "C", tipo: "essenziale" }).codice;
-  const prova = (tipo) => F.aggiungiEvidenza(st, { cliente: c, area: "governance", misura: F.AREE[0].misure[0], ricevuta: ricevutaFinta("politica.pdf"), ...tipo });
+  const prova = (tipo) => F.aggiungiEvidenza(st, { cliente: c, area: "governance", misura: F.AREE[0].misure[0], ricevuta: ricevutaFinta("politica.pdf"), ...tipo, ...RIESAME });
   const domani = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
   for (const [tipo, caso] of [
     [{}, "senza tipo"], [{ tipoDocumento: "altro" }, "tipo sconosciuto"],
@@ -185,6 +188,141 @@ await controllo("ricevuta: invariata senza campi nuovi, campi facoltativi in cod
   assert(r.versione === "NTC1" && r.tipo_documento === "strategico" && r.approvato_il === "2026-03-15" && r.versione_documento === 2, "campi facoltativi assenti");
   const letta = leggiRicevuta(jsonConInteri(r));
   assert(letta.timestamp_ns === 1761400000000000001n && letta.versione_documento === 2, "ricevuta con campi nuovi non riletta");
+  assert(!("responsabile" in r) && !("prossimo_riesame" in r), "campi del riesame presenti senza essere indicati");
+  const n = ricevutaNTC1({ ...base, tipoDocumento: "tecnico", versioneDocumento: 1, responsabile: "Niccolò D'Amico", prossimoRiesame: "2027-11-02" });
+  assert(Object.keys(n).slice(-3).join() === "versione_documento,responsabile,prossimo_riesame", `ordine dei campi: ${Object.keys(n).join()}`);
+  const ln = leggiRicevuta(jsonConInteri(n));
+  assert(ln.responsabile === "Niccolò D'Amico" && ln.prossimo_riesame === "2027-11-02", "responsabile o riesame non riletti");
+});
+
+const PY_VERIFICA_SENZA_RETE = [
+  "import importlib.util, sys",
+  "s = importlib.util.spec_from_file_location('notarizza', sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)",
+  "class Rete(Exception): pass",
+  "def finto(*a): raise Rete(a)",
+  "m.icp = finto",
+  "try: m.verifica(sys.argv[2], sys.argv[3])",
+  "except Rete as e: print('RETE', *e.args[0][:2])",
+].join("\n");
+await controllo("notarizza.py accetta la ricevuta con responsabile e riesame (fino alla chiamata al registro)", async () => {
+  const file = join(RUN, "riesame.txt");
+  const contenuto = new TextEncoder().encode("Documento con responsabile\n");
+  writeFileSync(file, contenuto);
+  const sale = nuovoSale();
+  const impronta = await improntaNTC1(sale, contenuto);
+  const ricevuta = ricevutaNTC1({
+    documento: "riesame.txt", sale, impronta, registrazione: { id: 3n, timestamp: 1761400000000000003n, entryHash: randomBytes(32) },
+    canister: "aaaaa-aa", tipoDocumento: "strategico", approvatoIl: "2026-03-15", versioneDocumento: 1,
+    responsabile: "Niccolò D'Amico", prossimoRiesame: "2027-11-02",
+  });
+  writeFileSync(`${file}.ricevuta.json`, jsonConInteri(ricevuta), { mode: 0o600 });
+  const r = spawnSync("python3", ["-I", "-c", PY_VERIFICA_SENZA_RETE, join(RADICE, "scripts", "notarizza.py"), file, `${file}.ricevuta.json`], { encoding: "utf8" });
+  assert(r.status === 0 && r.stdout.trim() === `RETE verifica_impronta ("${impronta}")`, (r.stdout + r.stderr).trim().split("\n").slice(-2).join(" | "));
+});
+
+await controllo("responsabile e prossimo riesame: validazione e data predefinita", async () => {
+  const st = F.statoVuoto();
+  const c = F.aggiungiCliente(st, { nome: "R", tipo: "importante" }).codice;
+  const prova = (campi) => F.aggiungiEvidenza(st, { cliente: c, area: "governance", misura: F.AREE[0].misure[0], ricevuta: ricevutaFinta("politica.pdf"), tipoDocumento: "tecnico", ...campi });
+  const ieri = new Date(); ieri.setDate(ieri.getDate() - 1);
+  for (const [campi, caso] of [
+    [{}, "senza data di riesame"], [{ prossimoRiesame: "02/11/2027" }, "data in altro formato"],
+    [{ prossimoRiesame: "2027-02-30" }, "data inesistente"], [{ prossimoRiesame: F.giornoLocale(ieri) }, "data nel passato"],
+    [{ ...RIESAME, responsabile: "x".repeat(81) }, "responsabile oltre 80 caratteri"],
+  ]) {
+    let rifiutato = false;
+    try { prova(campi); } catch { rifiutato = true; }
+    assert(rifiutato, `accettato: ${caso}`);
+  }
+  assert(st.evidenze.length === 0, "evidenze aggiunte nonostante l'errore");
+  const oggi = prova({ prossimoRiesame: F.giornoLocale() });
+  assert(oggi.prossimoRiesame === F.giornoLocale() && !("responsabile" in oggi), "riesame oggi senza responsabile non salvato");
+  assert(!("responsabile" in prova({ ...RIESAME, responsabile: "   " })), "responsabile di soli spazi salvato");
+  assert(prova({ ...RIESAME, responsabile: "  Niccolò D'Amico  " }).responsabile === "Niccolò D'Amico", "responsabile non ripulito dagli spazi");
+  assert(prova({ ...RIESAME, responsabile: "x".repeat(80) }).responsabile.length === 80, "80 caratteri rifiutati");
+  for (const [d, atteso] of [[new Date(2028, 1, 29), "2029-02-28"], [new Date(2026, 10, 2), "2027-11-02"], [new Date(2026, 11, 31), "2027-12-31"]]) {
+    assert(F.traDodiciMesi(d) === atteso, `traDodiciMesi(${F.giornoLocale(d)}) = ${F.traDodiciMesi(d)}, atteso ${atteso}`);
+  }
+});
+
+await controllo("riesame scaduto ed entro 30 giorni: stato e conteggi", async () => {
+  const OGGI = new Date(2026, 10, 2, 12); // 2 novembre 2026, ora locale
+  for (const [d, atteso] of [["2026-11-01", "scaduto"], ["2026-11-02", "entro30"], ["2026-12-02", "entro30"], ["2026-12-03", "ok"], [undefined, null]]) {
+    assert(F.statoRiesame(d, OGGI) === atteso, `statoRiesame(${d}) = ${F.statoRiesame(d, OGGI)}, atteso ${atteso}`);
+  }
+  const st = F.statoVuoto();
+  const c = F.aggiungiCliente(st, { nome: "S", tipo: "essenziale" }).codice;
+  const PRIMA = new Date(2025, 0, 1); // registrazioni fatte quando le date erano nel futuro
+  const [g0, g1, g2] = F.AREE[0].misure;
+  const [r0, r1] = F.AREE[1].misure;
+  let i = 0;
+  const ev = (area, misura, documento, prossimoRiesame) => F.aggiungiEvidenza(st, {
+    cliente: c, area, misura, ricevuta: ricevutaFinta(documento, i++), tipoDocumento: "tecnico", prossimoRiesame, oggi: PRIMA,
+  });
+  ev("governance", g0, "politica.pdf", "2026-10-01"); // v1 scaduta, sostituita da v2
+  ev("governance", g0, "politica.pdf", "2027-11-02");
+  ev("governance", g1, "ruoli.pdf", "2026-10-15"); // scaduto
+  ev("governance", g1, "procedura.pdf", "2027-11-02"); // stessa misura, in regola
+  ev("governance", g2, "verbale.pdf", "2026-11-20"); // entro 30 giorni
+  ev("rischio", r1, "analisi.pdf", "2026-12-03"); // in regola
+  // Evidenza registrata prima di questa versione della demo: senza data di riesame.
+  st.evidenze.push({ cliente: c, area: "rischio", misura: r0, documento: "vecchio.pdf", tipoDocumento: "tecnico", ricevuta: { ...ricevutaFinta("vecchio.pdf", i++), timestamp_ns: "1" } });
+  const [gov, ris] = F.riepilogo(st, c, OGGI);
+  assert(gov.scaduti === 1 && gov.entro30 === 1 && gov.mancanti === 0, `governance: ${gov.scaduti} scaduti, ${gov.entro30} entro 30, ${gov.mancanti} gap`);
+  assert(gov.misure.map((m) => m.riesame).join() === "ok,scaduto,entro30", `stato per misura: ${gov.misure.map((m) => m.riesame).join()}`);
+  assert(ris.scaduti === 0 && ris.entro30 === 0 && ris.mancanti === 1, `rischio: ${ris.scaduti} scaduti, ${ris.entro30} entro 30, ${ris.mancanti} gap`);
+  assert(ris.misure[0].evidenze.length === 1 && ris.misure[0].riesame === null, "evidenza senza data contata o persa");
+  assert(F.riepilogo(st, c, PRIMA)[0].scaduti === 0, "riesami scaduti prima della scadenza");
+});
+
+await controllo("CSV e JSON: responsabile e prossimo riesame in coda", async () => {
+  const st = F.statoVuoto();
+  const c = F.aggiungiCliente(st, { nome: "T", tipo: "importante" }).codice;
+  const misure = F.AREE[2].misure;
+  F.aggiungiEvidenza(st, { cliente: c, area: "formazione", misura: misure[0], ricevuta: ricevutaFinta("piano.pdf", 0), tipoDocumento: "tecnico", responsabile: "=Rossi", ...RIESAME });
+  F.aggiungiEvidenza(st, { cliente: c, area: "formazione", misura: misure[1], ricevuta: ricevutaFinta("registro.pdf", 1), tipoDocumento: "tecnico", ...RIESAME });
+  st.evidenze.push({ cliente: c, area: "formazione", misura: misure[2], documento: "vecchio.pdf", tipoDocumento: "tecnico", ricevuta: { ...ricevutaFinta("vecchio.pdf", 2), timestamp_ns: "2" } });
+  const righe = F.esportaCSV(st, c).trimEnd().split("\r\n");
+  assert(righe[0].endsWith(",versione_documento,responsabile,prossimo_riesame"), `intestazione: ${righe[0]}`);
+  assert(righe[1].endsWith(`,v1,'=Rossi,${RIESAME.prossimoRiesame}`), `responsabile non in coda o formula non neutralizzata: ${righe[1]}`);
+  assert(righe[2].endsWith(`,v1,,${RIESAME.prossimoRiesame}`), `responsabile vuoto: ${righe[2]}`);
+  assert(righe[3].endsWith(",v1,,"), `evidenza senza riesame: ${righe[3]}`);
+  const f = JSON.parse(F.esportaJSON(st, c, { canister: "aaaaa-aa", rootKey: randomBytes(32), prove: new Map() }));
+  const visti = f.evidenze.map((e) => [e.responsabile, e.prossimoRiesame]);
+  assert(JSON.stringify(visti) === JSON.stringify([["=Rossi", RIESAME.prossimoRiesame], [null, RIESAME.prossimoRiesame], [null, null]]), `JSON: ${JSON.stringify(visti)}`);
+});
+
+await controllo("responsabile mai inviato al registro", async () => {
+  const st = F.statoVuoto();
+  const c = F.aggiungiCliente(st, { nome: "Cliente riservato", tipo: "importante" }).codice;
+  const chiamate = [];
+  const registro = { registra: async (...a) => { chiamate.push(a); return { id: 9n, timestamp: 1761400000000000009n, entryHash: new Uint8Array(32), nuova: true }; } };
+  const contenuto = new TextEncoder().encode("Politica di sicurezza riservata\n");
+  const sale = nuovoSale();
+  const responsabile = "Niccolò D'Amico";
+  const campi = {
+    registro, canister: "aaaaa-aa", cliente: c, area: "governance", misura: F.AREE[0].misure[0], documento: "politica-riservata.pdf",
+    contenuto, sale, tipoDocumento: "strategico", approvatoIl: "2026-03-15", responsabile, ...RIESAME,
+  };
+  const { ricevuta, evidenza } = await F.registraEvidenza(st, campi);
+  assert(chiamate.length === 1 && chiamate[0].length === 1, `chiamate al registro: ${JSON.stringify(chiamate)}`);
+  assert(chiamate[0][0] === await improntaNTC1(sale, contenuto), "al registro non e' andata l'impronta NTC1");
+  const inviato = JSON.stringify(chiamate);
+  for (const x of [responsabile, "Amico", RIESAME.prossimoRiesame, "politica-riservata", c, "2026-03-15", "strategico", hex(sale)]) {
+    assert(!inviato.includes(x), `inviato al registro: ${x}`);
+  }
+  assert(ricevuta.responsabile === responsabile && ricevuta.prossimo_riesame === RIESAME.prossimoRiesame, "responsabile o riesame assenti dalla ricevuta");
+  assert(evidenza.responsabile === responsabile && st.evidenze.length === 1, "evidenza non salvata nel fascicolo");
+  // Dati non validi: errore prima di qualunque chiamata al registro.
+  for (const errato of [{ prossimoRiesame: "2020-01-01" }, { responsabile: "x".repeat(81) }, { tipoDocumento: undefined }]) {
+    let rifiutato = false;
+    try { await F.registraEvidenza(st, { ...campi, ...errato }); } catch { rifiutato = true; }
+    assert(rifiutato && chiamate.length === 1 && st.evidenze.length === 1, `registrato con dati non validi: ${JSON.stringify(errato)}`);
+  }
+  // Il registro accetta solo un testo (l'impronta) e la pagina registra solo tramite F.registraEvidenza.
+  assert(/registra_impronta: IDL\.Func\(\[IDL\.Text\],/.test(readFileSync(join(RADICE, "demo", "src", "rete.js"), "utf8")), "registra_impronta non accetta piu' solo un testo");
+  const app = readFileSync(join(RADICE, "demo", "src", "app.js"), "utf8");
+  assert(!/\.registra\(/.test(app) && app.includes("F.registraEvidenza("), "app.js chiama il registro senza passare da F.registraEvidenza");
 });
 
 await controllo("azzera: toglie il fascicolo, lascia sessione e tema", async () => {
@@ -312,7 +450,8 @@ if (!OFFLINE) {
     const impronta = await improntaNTC1(sale, contenuto);
     const reg = await registro.registra(impronta);
     // "secondo" ha i campi facoltativi del fascicolo: la ricevuta deve restare valida per notarizza.py.
-    const extra = nome === "secondo" ? { tipoDocumento: "strategico", approvatoIl: "2026-03-15", versioneDocumento: 2 } : {};
+    const extra = nome === "secondo"
+      ? { tipoDocumento: "strategico", approvatoIl: "2026-03-15", versioneDocumento: 2, responsabile: "Niccolò D'Amico", ...RIESAME } : {};
     const ricevuta = ricevutaNTC1({ documento: `${nome}.txt`, sale, impronta, registrazione: reg, canister: idRegistro, ...extra });
     documenti[nome] = { contenuto, ricevuta, reg };
     return reg;
@@ -375,7 +514,7 @@ if (!OFFLINE) {
     const c = F.aggiungiCliente(st, { nome: "Cliente di prova", tipo: "importante" });
     const prove = new Map();
     for (const [i, d] of [documenti.primo, s()].entries()) {
-      F.aggiungiEvidenza(st, { cliente: c.codice, area: "backup", misura: F.AREE[3].misure[i], ricevuta: d.ricevuta, tipoDocumento: "tecnico" });
+      F.aggiungiEvidenza(st, { cliente: c.codice, area: "backup", misura: F.AREE[3].misure[i], ricevuta: d.ricevuta, tipoDocumento: "tecnico", ...RIESAME });
       prove.set(d.ricevuta.id, await registro.provaEvento(d.reg.id));
     }
     const testo = F.esportaJSON(st, c.codice, { canister: idRegistro, rootKey, prove });
@@ -395,7 +534,8 @@ if (!OFFLINE) {
     writeFileSync(file, s().contenuto);
     writeFileSync(`${file}.ricevuta.json`, jsonConInteri(s().ricevuta), { mode: 0o600 });
     assert(leggiRicevuta(readFileSync(`${file}.ricevuta.json`, "utf8")).timestamp_ns === s().reg.timestamp, "timestamp della ricevuta alterato");
-    assert(s().ricevuta.tipo_documento === "strategico", "la ricevuta di prova non ha i campi facoltativi");
+    assert(s().ricevuta.tipo_documento === "strategico" && s().ricevuta.responsabile && s().ricevuta.prossimo_riesame,
+      "la ricevuta di prova non ha i campi facoltativi");
     const r = spawnSync("python3", ["-I", join(RADICE, "scripts", "notarizza.py"), "verifica", file, `${file}.ricevuta.json`], {
       cwd: RADICE, encoding: "utf8", env: { ...process.env, CANISTER: idRegistro, ICP_NETWORK: "local" },
     });

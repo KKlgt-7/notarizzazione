@@ -30,8 +30,11 @@ export async function improntaNTC1(sale, contenuto) {
 
 // Stessi campi della ricevuta di notarizza.py; `canister` e' l'ID del registro.
 // Campi facoltativi del fascicolo (solo se indicati; notarizza.py li ignora, nel registro non vanno):
-// tipo_documento, approvato_il (AAAA-MM-GG), versione_documento.
-export function ricevutaNTC1({ documento, sale, impronta, registrazione, canister, tipoDocumento, approvatoIl, versioneDocumento }) {
+// tipo_documento, approvato_il (AAAA-MM-GG), versione_documento, responsabile, prossimo_riesame (AAAA-MM-GG).
+// Sempre in coda e in quest'ordine: senza di essi la ricevuta resta identica byte per byte.
+export function ricevutaNTC1({
+  documento, sale, impronta, registrazione, canister, tipoDocumento, approvatoIl, versioneDocumento, responsabile, prossimoRiesame,
+}) {
   const r = {
     versione: VERSIONE,
     documento,
@@ -45,6 +48,8 @@ export function ricevutaNTC1({ documento, sale, impronta, registrazione, caniste
   if (tipoDocumento) r.tipo_documento = tipoDocumento;
   if (approvatoIl) r.approvato_il = approvatoIl;
   if (versioneDocumento) r.versione_documento = versioneDocumento;
+  if (responsabile) r.responsabile = responsabile;
+  if (prossimoRiesame) r.prossimo_riesame = prossimoRiesame;
   return r;
 }
 

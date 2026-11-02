@@ -89,6 +89,16 @@ registro demo; il fascicolo e le ricevute vecchie del browser non sono piu' veri
   (v1, v2, …, in ordine di registrazione). Il fascicolo mostra l'ultima versione e la cronologia. Nella ricevuta:
   `versione_documento`. I campi facoltativi della ricevuta compaiono solo se indicati: `notarizza.py` li ignora.
   CSV: colonne `tipo_documento,approvato_il,versione_documento` in coda.
+- Responsabile (ruolo o nome, facoltativo, max 80 caratteri; l'interfaccia suggerisce un ruolo, es. "Responsabile
+  IT, DPO") e prossimo riesame (obbligatorio, proposto a oggi + 12 mesi, non nel passato). Un nome di persona e'
+  un dato personale: il responsabile resta nel browser, nella ricevuta (`responsabile`,
+  `prossimo_riesame`, in coda dopo `versione_documento`, solo se indicati) e negli export, mai nel registro: al
+  registro va solo l'impronta (`registraEvidenza` in `demo/src/fascicolo.js`, controllato da `test_demo.mjs`).
+  Misure: "Riesame scaduto" (data prima di oggi) e "Riesame entro 30 giorni" (da oggi a oggi + 30), con i
+  conteggi accanto ai gap; conta solo l'ultima versione di ogni documento. Le evidenze precedenti senza data
+  risultano "Riesame non indicato" e non sono contate. La data non si modifica dopo la registrazione (la ricevuta
+  e' gia' scaricata): si registra una nuova versione. CSV: colonne `responsabile,prossimo_riesame` in coda;
+  JSON: `responsabile`, `prossimoRiesame` (null se assenti).
 - Tema chiaro/scuro: segue il sistema; la scelta del pulsante resta in `localStorage` (`cybervault-demo:tema`),
   applicata da `public/tema.js` prima del disegno (la CSP vieta gli script inline). Contrasti >= 4,5:1 controllati
   da `test_demo.mjs`.
